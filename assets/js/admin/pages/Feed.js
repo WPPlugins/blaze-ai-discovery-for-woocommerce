@@ -66,7 +66,12 @@ export default function Feed() {
 							</Button>
 							{ status?.download_url && (
 								<Button variant="secondary" href={ status.download_url } target="_blank">
-									{ __( 'Download JSON', 'blaze-ai-discovery-for-woocommerce' ) }
+									{ __( 'Download CSV', 'blaze-ai-discovery-for-woocommerce' ) }
+								</Button>
+							) }
+							{ status?.json_url && (
+								<Button variant="secondary" href={ status.json_url } target="_blank">
+									{ __( 'View JSON', 'blaze-ai-discovery-for-woocommerce' ) }
 								</Button>
 							) }
 						</div>
@@ -117,15 +122,17 @@ export default function Feed() {
 				</CardHeader>
 				<CardBody>
 					<ol style={ { lineHeight: 1.8 } }>
-						<li>{ __( 'Click "Generate Feed" above to create your product feed.', 'blaze-ai-discovery-for-woocommerce' ) }</li>
-						<li>{ __( 'Click "Download JSON" to save the feed file.', 'blaze-ai-discovery-for-woocommerce' ) }</li>
+						<li>{ __( 'Click "Generate Feed", then "Download CSV" — CSV is the format OpenAI ingests.', 'blaze-ai-discovery-for-woocommerce' ) }</li>
 						<li>
-							{ __( 'Go to ', 'blaze-ai-discovery-for-woocommerce' ) }
-							<a href="https://chatgpt.com/merchants" target="_blank" rel="noopener noreferrer">chatgpt.com/merchants</a>
-							{ __( ' and sign up for the merchant program.', 'blaze-ai-discovery-for-woocommerce' ) }
+							{ __( 'Apply to the merchant programme at', 'blaze-ai-discovery-for-woocommerce' ) }{ ' ' }
+							<a href="https://chatgpt.com/merchants" target="_blank" rel="noopener noreferrer">chatgpt.com/merchants</a>.
 						</li>
-						<li>{ __( 'Upload your product feed file during the application process.', 'blaze-ai-discovery-for-woocommerce' ) }</li>
-						<li>{ __( 'The feed auto-refreshes daily. Re-download and re-upload if your products change significantly.', 'blaze-ai-discovery-for-woocommerce' ) }</li>
+						<li>{ __( 'Once approved, OpenAI gives you an SFTP endpoint. Upload the CSV there and re-upload whenever your catalogue changes.', 'blaze-ai-discovery-for-woocommerce' ) }</li>
+						<li>
+							{ __( 'Want automatic SFTP delivery or help with merchant-programme onboarding? Ask on the', 'blaze-ai-discovery-for-woocommerce' ) }{ ' ' }
+							<a href="https://wordpress.org/support/plugin/blaze-ai-discovery-for-woocommerce/" target="_blank" rel="noopener noreferrer">{ __( 'support forum', 'blaze-ai-discovery-for-woocommerce' ) }</a>{ ' ' }
+							{ __( 'and we will work with you.', 'blaze-ai-discovery-for-woocommerce' ) }
+						</li>
 					</ol>
 				</CardBody>
 			</Card>

@@ -4,7 +4,7 @@ Tags: ai, seo, schema, woocommerce, chatgpt
 Requires at least: 6.4
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.0.0
+Stable tag: 1.0.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -48,7 +48,7 @@ Ten-point diagnostic checks everything that affects AI discoverability: SSL, RES
 * Order attribution — traces AI-referred visits through to WooCommerce orders
 * Zero-config — starts tracking the moment you activate
 * Works on cached sites (Kinsta, WP Engine, SiteGround, Cloudways, shared hosting)
-* No external service dependencies — all data stays on your server
+* Optional cloud checks — off by default, one click to enable
 * GDPR-friendly — no PII stored, only irreversible visitor hashes
 
 = How It Works With Caching =
@@ -89,23 +89,35 @@ Industry benchmarks show approximately 70% of AI-referred traffic arrives withou
 
 llms.txt is an emerging standard (similar to robots.txt) that helps AI crawlers understand your website. It lists your store name, description, product categories, and key pages in a structured text format served at /llms.txt.
 
+= Can you push the feed to OpenAI for me? =
+
+Not yet. The plugin generates the CSV; you upload it to the SFTP endpoint OpenAI provides once your merchant application is approved. If you are in the merchant programme and want automatic delivery, post on the support forum and we will work with you.
+
 = Does it work on cached sites? =
 
 Yes. The tracking uses client-side JavaScript (like Google Analytics) that works regardless of server-side page caching. Tested on Kinsta, WP Engine, SiteGround, Cloudways, and shared hosting.
 
 = Where is the data stored? =
 
-All data is stored locally in your WordPress database in custom tables. No data is sent to external servers. The plugin has zero external service dependencies in the free version.
+All data is stored locally in your WordPress database. Optional cloud checks send only your store URL, and only after you enable them.
 
 == Screenshots ==
 
-1. AI Discovery Dashboard — track AI-referred visits, orders, and revenue by platform
-2. Product AI Readiness — score every product with actionable recommendations
-3. Store Readiness Audit — 10-point diagnostic checklist
-4. ChatGPT Feed Export — generate and validate a merchant product feed
-5. Enhanced Schema — augments existing Yoast/Rank Math schema automatically
+1. AI Discovery Dashboard — AI-referred visits, orders and revenue by platform
+2. Product AI Readiness — every product scored with actionable recommendations
+3. Store Readiness Audit — diagnostic checklist including AI crawler rules
+4. ChatGPT Feed — generate, validate and download a spec-compliant CSV feed
 
 == Changelog ==
+
+= 1.0.1 =
+* ChatGPT feed now follows the current OpenAI product feed spec: CSV output, item_id, url, target_countries, store_country, is_eligible_search, is_eligible_checkout, variant fields, is_digital, gtin/mpn
+* Feed validator updated to the new required fields
+* AI crawler detection updated for 2026 user agents (OAI-SearchBot, Claude-SearchBot, Perplexity-User, Meta, Amazon, CCBot, Bytespider) with training/retrieval classification
+* Cloud checks (PageSpeed) are now opt-in with a one-click consent screen; readme disclosure corrected
+* Added blazeaid_bot_user_agents, blazeaid_bot_classes and blazeaid_feed_entry filters
+* Build now ships a Composer-generated autoloader
+* Feed falls back to the store name when a product has no brand (filter: blazeaid_feed_default_brand)
 
 = 1.0.0 =
 * Initial release
@@ -121,21 +133,20 @@ All data is stored locally in your WordPress database in custom tables. No data 
 
 == External Services ==
 
-This plugin uses the following third-party service:
+This plugin can connect to Blaze Commerce cloud services. These connections are **off by default** and only run after you click "Enable cloud checks" in the plugin (WP admin → AI Discovery → Store Audit). You can turn them off again at any time from the same screen.
 
-**Blaze Commerce PageSpeed Service**
+**Blaze Commerce cloud services** (`*.blz.au`), operated by Blaze Commerce ([https://blazecommerce.io](https://blazecommerce.io), [privacy policy](https://blazecommerce.io/privacy))
 
-* Service URL: [https://pagespeed.blz.au/webhook/ps](https://pagespeed.blz.au/webhook/ps)
-* Purpose: Measures real-world site performance (Google Lighthouse scores) during the store readiness audit
-* Data sent: Your store's public homepage URL only — no user data, no cookies, no authentication tokens
-* When: Only when you run the store readiness audit (on-demand, not automatic or recurring)
-* Powered by: Google PageSpeed Insights API ([terms](https://developers.google.com/terms), [privacy](https://policies.google.com/privacy))
-* Service provider: Blaze Commerce ([https://blazecommerce.io](https://blazecommerce.io))
-* Privacy: Your URL is passed to Google's PageSpeed Insights API to generate a Lighthouse report. No data is stored by the proxy service.
+* PageSpeed check — Sends your store's public homepage URL to `https://pagespeed.blz.au/webhook/ps`, which calls Google PageSpeed Insights ([terms](https://developers.google.com/terms), [privacy](https://policies.google.com/privacy)) and returns Lighthouse scores. Runs when the store audit runs.
+* Data sent: your store's public homepage URL only. No customer, order, product or user data.
+* Data retained: the proxy stores nothing. The returned score is saved in your own WordPress database as part of the audit results.
 
-All other plugin features operate entirely locally. Attribution data, product scores, and feed files are stored in your WordPress database. No data leaves your server except the performance check described above.
+All other features — attribution, scoring, schema, feed generation, llms.txt, the remaining audit checks — run entirely on your server. If cloud checks are off, no request leaves your site.
 
 == Upgrade Notice ==
+
+= 1.0.1 =
+Feed format changed to CSV per OpenAI spec — regenerate and re-upload your feed. Cloud checks now require one-click opt-in.
 
 = 1.0.0 =
 Initial release. Install to start tracking AI traffic and improving your store's AI discoverability.

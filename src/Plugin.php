@@ -33,7 +33,6 @@ final class Plugin {
 		$this->register_services();
 		$this->registry->register_modules();
 		$this->registry->boot_modules();
-
 	}
 
 	private function register_services(): void {

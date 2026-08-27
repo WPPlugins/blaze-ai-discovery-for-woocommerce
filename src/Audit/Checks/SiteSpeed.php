@@ -22,6 +22,17 @@ class SiteSpeed implements CheckInterface {
 	}
 
 	public function run(): array {
+		if ( ! \BlazeAiDiscovery\Cloud\Consent::granted() ) {
+			return [
+				'status'  => 'info',
+				'message' => __( 'Cloud checks are off. Enable them to measure PageSpeed Insights performance (sends your store URL to Blaze Commerce).', 'blaze-ai-discovery-for-woocommerce' ),
+				'link'    => [
+					'url'   => admin_url( 'admin.php?page=blazeaid-audit' ),
+					'label' => __( 'Enable cloud checks', 'blaze-ai-discovery-for-woocommerce' ),
+				],
+			];
+		}
+
 		$site_url = home_url( '/' );
 
 		$api_url = add_query_arg(
@@ -130,8 +141,7 @@ class SiteSpeed implements CheckInterface {
 	private static function fallback_check( string $reason ): array {
 		$start    = microtime( true );
 		$response = wp_remote_get( home_url( '/' ), [
-			'timeout'   => 15,
-			'sslverify' => false,
+			'timeout' => 15,
 		] );
 		$elapsed  = microtime( true ) - $start;
 

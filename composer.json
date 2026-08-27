@@ -27,7 +27,11 @@
 		"allow-plugins": {
 			"dealerdirect/phpcodesniffer-composer-installer": true
 		},
-		"sort-packages": true
+		"sort-packages": true,
+		"optimize-autoloader": true,
+		"platform": {
+			"php": "7.4.33"
+		}
 	},
 	"scripts": {
 		"phpcs": "phpcs",

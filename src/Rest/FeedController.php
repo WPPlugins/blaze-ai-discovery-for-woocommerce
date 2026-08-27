@@ -46,9 +46,14 @@ class FeedController {
 			return new \WP_REST_Response( [ 'error' => 'Failed to generate feed file.' ], 500 );
 		}
 
+		$upload_dir = wp_upload_dir();
+		$csv_path   = $upload_dir['basedir'] . '/blazeaid/chatgpt-product-feed.csv';
+		$json_path  = $upload_dir['basedir'] . '/blazeaid/chatgpt-product-feed.json';
+
 		return new \WP_REST_Response( [
 			'message'       => __( 'Feed generated successfully.', 'blaze-ai-discovery-for-woocommerce' ),
-			'download_url'  => ChatGptFeedGenerator::get_feed_url(),
+			'download_url'  => file_exists( $csv_path ) ? ChatGptFeedGenerator::get_feed_url() : null,
+			'json_url'      => file_exists( $json_path ) ? ChatGptFeedGenerator::get_json_url() : null,
 			'product_count' => (int) get_option( 'blazeaid_feed_product_count', 0 ),
 			'generated_at'  => get_option( 'blazeaid_feed_generated_at', '' ),
 		] );
@@ -57,10 +62,15 @@ class FeedController {
 	public function get_status(): \WP_REST_Response {
 		$generated = get_option( 'blazeaid_feed_generated_at', '' );
 
+		$upload_dir = wp_upload_dir();
+		$csv_path   = $upload_dir['basedir'] . '/blazeaid/chatgpt-product-feed.csv';
+		$json_path  = $upload_dir['basedir'] . '/blazeaid/chatgpt-product-feed.json';
+
 		return new \WP_REST_Response( [
 			'generated_at'  => $generated,
 			'product_count' => (int) get_option( 'blazeaid_feed_product_count', 0 ),
-			'download_url'  => ! empty( $generated ) ? ChatGptFeedGenerator::get_feed_url() : null,
+			'download_url'  => file_exists( $csv_path ) ? ChatGptFeedGenerator::get_feed_url() : null,
+			'json_url'      => file_exists( $json_path ) ? ChatGptFeedGenerator::get_json_url() : null,
 		] );
 	}
 

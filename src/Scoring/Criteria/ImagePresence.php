@@ -47,7 +47,7 @@ class ImagePresence implements CriterionInterface {
 		if ( count( $gallery_ids ) >= 2 ) {
 			$score += 3;
 		} elseif ( count( $gallery_ids ) >= 1 ) {
-			$score += 1;
+			++$score;
 			$issues[] = [
 				'severity' => 'info',
 				'message'  => __( 'Add more product images. Multiple images help AI agents show your product from different angles.', 'blaze-ai-discovery-for-woocommerce' ),

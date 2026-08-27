@@ -123,9 +123,8 @@ class ScoreStore {
 				(int) $args['min_score'],
 				(int) $args['max_score']
 			) );
-			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- $orderby and $order are whitelisted above.
 			$items = $wpdb->get_results( $wpdb->prepare(
-				"SELECT * FROM %i WHERE total_score >= %d AND total_score <= %d ORDER BY {$orderby} {$order} LIMIT %d OFFSET %d",
+				"SELECT * FROM %i WHERE total_score >= %d AND total_score <= %d ORDER BY {$orderby} {$order} LIMIT %d OFFSET %d", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- $orderby and $order are validated against the $allowed_orderby whitelist and ASC/DESC above; not user SQL and not placeholder-bindable as identifiers.
 				Tables::scores(),
 				(int) $args['min_score'],
 				(int) $args['max_score'],
@@ -138,9 +137,8 @@ class ScoreStore {
 				Tables::scores(),
 				(int) $args['min_score']
 			) );
-			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 			$items = $wpdb->get_results( $wpdb->prepare(
-				"SELECT * FROM %i WHERE total_score >= %d ORDER BY {$orderby} {$order} LIMIT %d OFFSET %d",
+				"SELECT * FROM %i WHERE total_score >= %d ORDER BY {$orderby} {$order} LIMIT %d OFFSET %d", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- $orderby and $order are validated against the $allowed_orderby whitelist and ASC/DESC above; not user SQL and not placeholder-bindable as identifiers.
 				Tables::scores(),
 				(int) $args['min_score'],
 				$per_page,
@@ -152,9 +150,8 @@ class ScoreStore {
 				Tables::scores(),
 				(int) $args['max_score']
 			) );
-			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 			$items = $wpdb->get_results( $wpdb->prepare(
-				"SELECT * FROM %i WHERE total_score <= %d ORDER BY {$orderby} {$order} LIMIT %d OFFSET %d",
+				"SELECT * FROM %i WHERE total_score <= %d ORDER BY {$orderby} {$order} LIMIT %d OFFSET %d", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- $orderby and $order are validated against the $allowed_orderby whitelist and ASC/DESC above; not user SQL and not placeholder-bindable as identifiers.
 				Tables::scores(),
 				(int) $args['max_score'],
 				$per_page,
@@ -165,9 +162,8 @@ class ScoreStore {
 				'SELECT COUNT(*) FROM %i',
 				Tables::scores()
 			) );
-			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 			$items = $wpdb->get_results( $wpdb->prepare(
-				"SELECT * FROM %i ORDER BY {$orderby} {$order} LIMIT %d OFFSET %d",
+				"SELECT * FROM %i ORDER BY {$orderby} {$order} LIMIT %d OFFSET %d", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- $orderby and $order are validated against the $allowed_orderby whitelist and ASC/DESC above; not user SQL and not placeholder-bindable as identifiers.
 				Tables::scores(),
 				$per_page,
 				$offset

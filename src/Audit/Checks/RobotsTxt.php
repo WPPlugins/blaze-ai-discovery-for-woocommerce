@@ -23,8 +23,7 @@ class RobotsTxt implements CheckInterface {
 	public function run(): array {
 		$robots_url = home_url( '/robots.txt' );
 		$response   = wp_remote_get( $robots_url, [
-			'timeout'   => 10,
-			'sslverify' => false,
+			'timeout' => 10,
 		] );
 
 		if ( is_wp_error( $response ) ) {

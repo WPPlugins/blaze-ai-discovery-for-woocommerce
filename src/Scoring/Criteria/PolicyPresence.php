@@ -34,7 +34,7 @@ class PolicyPresence implements CriterionInterface {
 			}
 		} else {
 			// Virtual products get partial credit.
-			$score += 1;
+			++$score;
 		}
 
 		// Check returns policy (stored in our plugin settings or WooCommerce pages).

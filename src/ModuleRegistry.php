@@ -28,6 +28,7 @@ class ModuleRegistry {
 			Feed\FeedModule::class,
 			MerchantCenter\MerchantCenterModule::class,
 			LlmsTxt\LlmsTxtModule::class,
+			Cloud\CloudModule::class,
 			Audit\AuditModule::class,
 			Admin\AdminModule::class,
 		];

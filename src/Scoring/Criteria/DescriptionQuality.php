@@ -47,7 +47,7 @@ class DescriptionQuality implements CriterionInterface {
 				),
 			];
 		} else {
-			$score += 1;
+			++$score;
 			$issues[] = [
 				'severity' => 'error',
 				'message'  => sprintf(

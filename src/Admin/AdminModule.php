@@ -125,12 +125,14 @@ class AdminModule implements ModuleInterface {
 			true
 		);
 
-		wp_enqueue_style(
-			'blazeaid-admin',
-			BLAZEAID_URL . 'build/index.css',
-			[ 'wp-components' ],
-			$asset['version']
-		);
+		if ( file_exists( BLAZEAID_PATH . 'build/index.css' ) ) {
+			wp_enqueue_style(
+				'blazeaid-admin',
+				BLAZEAID_URL . 'build/index.css',
+				[ 'wp-components' ],
+				$asset['version']
+			);
+		}
 
 		// Determine current page for React routing.
 		$page = isset( $_GET['page'] ) ? sanitize_text_field( wp_unslash( $_GET['page'] ) ) : 'blazeaid'; // phpcs:ignore WordPress.Security.NonceVerification.Recommended

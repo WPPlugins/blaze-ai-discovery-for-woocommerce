@@ -32,6 +32,10 @@ $blazeaid_options = [
 	'blazeaid_needs_activation_audit',
 	'blazeaid_llms_txt_content',
 	'blazeaid_return_policy',
+	'blazeaid_cloud_consent',
+	'blazeaid_feed_generated_at',
+	'blazeaid_feed_product_count',
+	'blazeaid_llms_txt_description',
 ];
 
 foreach ( $blazeaid_options as $blazeaid_option ) {

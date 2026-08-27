@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Blaze AI Discovery for WooCommerce
  * Description: Make your WooCommerce store visible to AI shopping agents. Tracks AI-referred traffic, scores product AI-readiness, enhances Schema.org markup, and generates ChatGPT merchant feeds.
- * Version:     1.0.0
+ * Version:     1.0.1
  * Author:      Blaze Commerce
  * Author URI:  https://blazecommerce.io
  * License:     GPL-2.0-or-later
@@ -20,7 +20,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'BLAZEAID_VERSION', '1.0.0' );
+define( 'BLAZEAID_VERSION', '1.0.1' );
 define( 'BLAZEAID_FILE', __FILE__ );
 define( 'BLAZEAID_PATH', plugin_dir_path( __FILE__ ) );
 define( 'BLAZEAID_URL', plugin_dir_url( __FILE__ ) );

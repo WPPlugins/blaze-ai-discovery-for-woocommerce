@@ -16,6 +16,11 @@ export default function Audit() {
 	const [ audit, setAudit ] = useState( null );
 	const [ loading, setLoading ] = useState( true );
 	const [ running, setRunning ] = useState( false );
+	const [ consent, setConsent ] = useState( null );
+
+	const loadConsent = () => {
+		apiFetch( { path: '/blazeaid/v1/cloud/consent' } ).then( setConsent ).catch( () => setConsent( null ) );
+	};
 
 	const loadAudit = () => {
 		setLoading( true );
@@ -27,7 +32,7 @@ export default function Audit() {
 			.catch( () => setLoading( false ) );
 	};
 
-	useEffect( loadAudit, [] );
+	useEffect( () => { loadAudit(); loadConsent(); }, [] );
 
 	const runAudit = () => {
 		setRunning( true );
@@ -37,6 +42,11 @@ export default function Audit() {
 				setRunning( false );
 			} )
 			.catch( () => setRunning( false ) );
+	};
+
+	const setCloud = ( granted ) => {
+		apiFetch( { path: '/blazeaid/v1/cloud/consent', method: 'POST', data: { granted } } )
+			.then( ( s ) => { setConsent( s ); runAudit(); } );
 	};
 
 	if ( loading ) {
@@ -49,6 +59,24 @@ export default function Audit() {
 
 	const results = audit?.results || [];
 	const overall = audit?.overall_status || 'unknown';
+
+	const consentCard = consent ? (
+		<Card style={ { marginBottom: 16 } }>
+			<CardBody style={ { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 16 } }>
+				<div>
+					<strong>{ __( 'Cloud checks', 'blaze-ai-discovery-for-woocommerce' ) }</strong>
+					<p style={ { margin: '4px 0 0', color: '#555', fontSize: 13 } }>
+						{ consent.granted
+							? __( 'On — your store URL is sent to Blaze Commerce to measure page speed.', 'blaze-ai-discovery-for-woocommerce' )
+							: __( 'Off — the page speed check needs your store URL to be sent to Blaze Commerce. Nothing else leaves your site.', 'blaze-ai-discovery-for-woocommerce' ) }
+					</p>
+				</div>
+				<Button variant={ consent.granted ? 'secondary' : 'primary' } onClick={ () => setCloud( ! consent.granted ) }>
+					{ consent.granted ? __( 'Turn off', 'blaze-ai-discovery-for-woocommerce' ) : __( 'Enable cloud checks', 'blaze-ai-discovery-for-woocommerce' ) }
+				</Button>
+			</CardBody>
+		</Card>
+	) : null;
 
 	return (
 		<div style={ { maxWidth: 900, margin: '20px auto' } }>
@@ -64,6 +92,8 @@ export default function Audit() {
 					{ __( 'Last run:', 'blaze-ai-discovery-for-woocommerce' ) } { audit.run_at }
 				</p>
 			) }
+
+			{ ! consent?.granted && consentCard }
 
 			<Card>
 				<CardHeader>
@@ -137,6 +167,8 @@ export default function Audit() {
 					) }
 				</CardBody>
 			</Card>
+
+			{ consent?.granted && consentCard }
 		</div>
 	);
 }

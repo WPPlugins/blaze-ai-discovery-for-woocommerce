@@ -12,13 +12,17 @@ defined( 'ABSPATH' ) || exit;
 class FeedValidator {
 
 	private const REQUIRED_FIELDS = [
+		'item_id',
 		'title',
 		'description',
-		'price',
-		'currency',
-		'availability',
+		'url',
 		'image_url',
-		'product_url',
+		'price',
+		'availability',
+		'brand',
+		'target_countries',
+		'is_eligible_search',
+		'is_eligible_checkout',
 	];
 
 	/**
@@ -40,7 +44,7 @@ class FeedValidator {
 			} else {
 				$invalid++;
 				$issues[] = [
-					'product_id' => $entry['id'] ?? 'unknown',
+					'product_id' => $entry['item_id'] ?? 'unknown',
 					'title'      => $entry['title'] ?? 'Unknown',
 					'issues'     => $entry_issues,
 				];
@@ -81,8 +85,12 @@ class FeedValidator {
 			$issues[] = __( 'Description is too short. Add more detail for better AI recommendations.', 'blaze-ai-discovery-for-woocommerce' );
 		}
 
-		if ( isset( $entry['price'] ) && $entry['price'] <= 0 ) {
+		if ( isset( $entry['price'] ) && (float) $entry['price'] <= 0 ) {
 			$issues[] = __( 'Price must be greater than 0.', 'blaze-ai-discovery-for-woocommerce' );
+		}
+
+		if ( isset( $entry['is_eligible_search'] ) && 'true' !== $entry['is_eligible_search'] ) {
+			$issues[] = __( 'is_eligible_search is false — this product will not appear in ChatGPT search.', 'blaze-ai-discovery-for-woocommerce' );
 		}
 
 		return $issues;

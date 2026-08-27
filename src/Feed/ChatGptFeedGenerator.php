@@ -2,8 +2,9 @@
 /**
  * Generates a product feed compatible with OpenAI's ChatGPT merchant spec.
  *
- * Required fields: title, description, price, currency, availability,
- * image_url, product_url, brand, category.
+ * Required fields per the OpenAI product feed spec: item_id, title,
+ * description, url, image_url, price, availability, brand,
+ * target_countries, is_eligible_search, is_eligible_checkout.
  *
  * @package BlazeAiDiscovery
  */
@@ -86,26 +87,80 @@ class ChatGptFeedGenerator {
 			return null;
 		}
 
-		$source   = $parent ?: $product;
-		$desc     = wp_strip_all_tags( $source->get_short_description() ?: $source->get_description() );
-		$brand    = BrandPresence::detect_brand( $source );
-		$cats     = wp_get_object_terms( $source->get_id(), 'product_cat', [ 'fields' => 'names' ] );
-		$category = ( ! is_wp_error( $cats ) && ! empty( $cats ) ) ? $cats[0] : '';
+		$source = $parent ?: $product;
+		$desc   = wp_strip_all_tags( $source->get_short_description() ?: $source->get_description() );
+		$brand  = BrandPresence::detect_brand( $source );
 
-		return [
-			'id'           => (string) $product->get_id(),
-			'title'        => $product->get_name(),
-			'description'  => mb_substr( $desc, 0, 5000 ),
-			'price'        => (float) $price,
-			'currency'     => get_woocommerce_currency(),
-			'availability' => $product->is_in_stock() ? 'in_stock' : 'out_of_stock',
-			'image_url'    => $image_url,
-			'product_url'  => get_permalink( $source->get_id() ),
-			'brand'        => $brand,
-			'category'     => $category,
-			'sku'          => $product->get_sku(),
-			'condition'    => 'new',
+		if ( '' === trim( (string) $brand ) ) {
+			/**
+			 * Filter the brand used when a product has none. Defaults to the site name,
+			 * since single-brand stores are their own brand.
+			 *
+			 * @param string      $brand   Fallback brand.
+			 * @param \WC_Product $product The product.
+			 */
+			$brand = apply_filters( 'blazeaid_feed_default_brand', get_bloginfo( 'name' ), $product );
+		}
+
+		$cats = wp_get_object_terms( $source->get_id(), 'product_cat', [ 'fields' => 'names' ] );
+
+		$is_variation = null !== $parent;
+		$gtin         = method_exists( $product, 'get_global_unique_id' ) ? (string) $product->get_global_unique_id() : '';
+		$categories   = ( ! is_wp_error( $cats ) && ! empty( $cats ) ) ? implode( ' > ', array_map( [ FeedFormatter::class, 'text' ], $cats ) ) : '';
+
+		$variant_dict = '';
+		if ( $is_variation && method_exists( $product, 'get_attributes' ) ) {
+			$attrs = [];
+			foreach ( $product->get_attributes() as $name => $value ) {
+				if ( '' !== (string) $value ) {
+					$label           = FeedFormatter::text( wc_attribute_label( str_replace( 'attribute_', '', $name ) ) );
+					$attrs[ $label ] = FeedFormatter::text( (string) $value );
+				}
+			}
+			$variant_dict = ! empty( $attrs ) ? wp_json_encode( $attrs ) : '';
+		}
+
+		$entry = [
+			'item_id'                => (string) $product->get_id(),
+			'title'                  => mb_substr( FeedFormatter::text( $product->get_name() ), 0, 150 ),
+			'description'            => mb_substr( FeedFormatter::text( $desc ), 0, 5000 ),
+			'url'                    => get_permalink( $source->get_id() ),
+			'image_url'              => $image_url,
+			'price'                  => FeedFormatter::price( (float) $price, get_woocommerce_currency() ),
+			'availability'           => self::availability( $product ),
+			'brand'                  => mb_substr( FeedFormatter::text( (string) $brand ), 0, 70 ),
+			'product_category'       => $categories,
+			'gtin'                   => preg_replace( '/\D/', '', $gtin ),
+			'mpn'                    => mb_substr( (string) $product->get_sku(), 0, 70 ),
+			'condition'              => 'new',
+			'is_eligible_search'     => FeedFormatter::bool( true ),
+			'is_eligible_checkout'   => FeedFormatter::bool( false ),
+			'target_countries'       => implode( ',', TargetCountries::list() ),
+			'store_country'          => TargetCountries::base_country(),
+			'group_id'               => $is_variation ? (string) $parent->get_id() : '',
+			'listing_has_variations' => FeedFormatter::bool( $is_variation ),
+			'variant_dict'           => $variant_dict,
+			'is_digital'             => FeedFormatter::bool( $product->is_virtual() || $product->is_downloadable() ),
 		];
+
+		/**
+		 * Filter a single feed entry before output.
+		 *
+		 * @param array       $entry   Entry keyed by FeedFormatter::COLUMNS.
+		 * @param \WC_Product $product Product or variation.
+		 */
+		return apply_filters( 'blazeaid_feed_entry', $entry, $product );
+	}
+
+	/**
+	 * Determine the OpenAI availability value for a product.
+	 *
+	 * @param \WC_Product $product The product or variation.
+	 */
+	private static function availability( \WC_Product $product ): string {
+		// Backorder-enabled products are purchasable; the spec requires an
+		// availability_date for 'backorder', which arrives with 1.2.
+		return $product->is_in_stock() ? 'in_stock' : 'out_of_stock';
 	}
 
 	/**
@@ -142,6 +197,13 @@ class ChatGptFeedGenerator {
 			return '';
 		}
 
+		// Write CSV feed (the format OpenAI ingests).
+		$csv_path     = $dir . '/chatgpt-product-feed.csv';
+		$csv_written  = $wp_filesystem->put_contents( $csv_path, FeedFormatter::to_csv( $feed ), FS_CHMOD_FILE );
+		if ( ! $csv_written ) {
+			return '';
+		}
+
 		// Protect directory.
 		$htaccess = $dir . '/.htaccess';
 		if ( ! $wp_filesystem->exists( $htaccess ) ) {
@@ -156,9 +218,17 @@ class ChatGptFeedGenerator {
 	}
 
 	/**
-	 * Get the feed download URL.
+	 * Public URL of the CSV feed (the format OpenAI ingests).
 	 */
 	public static function get_feed_url(): string {
+		$upload_dir = wp_upload_dir();
+		return $upload_dir['baseurl'] . '/blazeaid/chatgpt-product-feed.csv';
+	}
+
+	/**
+	 * Public URL of the JSON feed (human-readable mirror of the CSV).
+	 */
+	public static function get_json_url(): string {
 		$upload_dir = wp_upload_dir();
 		return $upload_dir['baseurl'] . '/blazeaid/chatgpt-product-feed.json';
 	}

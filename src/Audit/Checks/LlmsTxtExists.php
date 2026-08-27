@@ -13,8 +13,7 @@ class LlmsTxtExists implements CheckInterface {
 	public function run(): array {
 		$url      = home_url( '/llms.txt' );
 		$response = wp_remote_get( $url, [
-			'timeout'   => 10,
-			'sslverify' => false,
+			'timeout' => 10,
 		] );
 
 		if ( is_wp_error( $response ) ) {

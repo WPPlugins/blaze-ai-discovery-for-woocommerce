@@ -47,19 +47,82 @@ class Platforms {
 
 	/**
 	 * Layer 4: Bot/crawler user-agent substrings for server-side detection.
-	 * Key = platform slug, value = array of UA substrings.
+	 * Key = platform slug, value = array of UA substrings. Longer, more
+	 * specific tokens are listed before their generic siblings.
 	 *
 	 * @return array<string, string[]>
 	 */
 	public static function bot_user_agents(): array {
-		return [
-			'chatgpt'    => [ 'ChatGPT-User', 'GPTBot' ],
-			'perplexity' => [ 'PerplexityBot' ],
-			'claude'     => [ 'ClaudeBot', 'Claude-Web' ],
-			'google_ai'  => [ 'Google-Extended', 'GoogleOther' ],
-			'copilot'    => [ 'bingbot' ],
-			'apple'      => [ 'Applebot-Extended' ],
+		$bots = [
+			'chatgpt'     => [ 'OAI-SearchBot', 'ChatGPT-User', 'GPTBot' ],
+			'claude'      => [ 'Claude-SearchBot', 'Claude-User', 'ClaudeBot', 'Claude-Web', 'anthropic-ai' ],
+			'perplexity'  => [ 'Perplexity-User', 'PerplexityBot' ],
+			'google_ai'   => [ 'Google-Extended', 'GoogleOther' ],
+			'copilot'     => [ 'bingbot' ],
+			'meta'        => [ 'meta-externalagent', 'FacebookBot' ],
+			'amazon'      => [ 'Amazonbot' ],
+			'apple'       => [ 'Applebot-Extended' ],
+			'commoncrawl' => [ 'CCBot' ],
+			'bytedance'   => [ 'Bytespider' ],
 		];
+
+		/**
+		 * Filter the AI bot user-agent map.
+		 *
+		 * @param array<string, string[]> $bots Platform slug => UA substrings.
+		 */
+		return apply_filters( 'blazeaid_bot_user_agents', $bots );
+	}
+
+	/**
+	 * Crawler purpose per UA token: training corpora vs retrieval for live answers.
+	 *
+	 * @return array<string, string> UA substring => 'training'|'retrieval'.
+	 */
+	public static function bot_classes(): array {
+		$classes = [
+			'OAI-SearchBot'      => 'retrieval',
+			'ChatGPT-User'       => 'retrieval',
+			'GPTBot'             => 'training',
+			'Claude-SearchBot'   => 'retrieval',
+			'Claude-User'        => 'retrieval',
+			'ClaudeBot'          => 'training',
+			'Claude-Web'         => 'retrieval',
+			'anthropic-ai'       => 'training',
+			'Perplexity-User'    => 'retrieval',
+			'PerplexityBot'      => 'retrieval',
+			'Google-Extended'    => 'training',
+			'GoogleOther'        => 'training',
+			'bingbot'            => 'retrieval',
+			'meta-externalagent' => 'training',
+			'FacebookBot'        => 'training',
+			'Amazonbot'          => 'training',
+			'Applebot-Extended'  => 'training',
+			'CCBot'              => 'training',
+			'Bytespider'         => 'training',
+		];
+
+		/**
+		 * Filter the crawler class map.
+		 *
+		 * @param array<string, string> $classes UA substring => 'training'|'retrieval'.
+		 */
+		return apply_filters( 'blazeaid_bot_classes', $classes );
+	}
+
+	/**
+	 * Return the crawler class for a UA, or null if not a known AI bot.
+	 *
+	 * @param string $user_agent The user agent string.
+	 * @return string|null 'training', 'retrieval', or null.
+	 */
+	public static function bot_class_for_ua( string $user_agent ): ?string {
+		foreach ( self::bot_classes() as $token => $class ) {
+			if ( false !== stripos( $user_agent, $token ) ) {
+				return $class;
+			}
+		}
+		return null;
 	}
 
 	/**
