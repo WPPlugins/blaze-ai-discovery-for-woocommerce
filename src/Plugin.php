@@ -43,10 +43,6 @@ final class Plugin {
 		$this->container->set( 'db.tables', static function () {
 			return new Database\Tables();
 		} );
-
-		$this->container->set( 'license', static function () {
-			return new LicenseManager();
-		} );
 	}
 
 	public function container(): Container {

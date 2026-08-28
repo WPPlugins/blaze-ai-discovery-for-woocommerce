@@ -1,9 +1,9 @@
 <?php return array(
     'root' => array(
         'name' => 'blazecommerce/blaze-ai-discovery-for-woocommerce',
-        'pretty_version' => 'v1.0.1',
-        'version' => '1.0.1.0',
-        'reference' => '14210f7d29ea06235513e94196803959c2c4fbab',
+        'pretty_version' => 'v1.1.0',
+        'version' => '1.1.0.0',
+        'reference' => 'b3f7aba2c46d681ee7d8e2c198db4cd28b93ba67',
         'type' => 'wordpress-plugin',
         'install_path' => __DIR__ . '/../../',
         'aliases' => array(),
@@ -11,9 +11,9 @@
     ),
     'versions' => array(
         'blazecommerce/blaze-ai-discovery-for-woocommerce' => array(
-            'pretty_version' => 'v1.0.1',
-            'version' => '1.0.1.0',
-            'reference' => '14210f7d29ea06235513e94196803959c2c4fbab',
+            'pretty_version' => 'v1.1.0',
+            'version' => '1.1.0.0',
+            'reference' => 'b3f7aba2c46d681ee7d8e2c198db4cd28b93ba67',
             'type' => 'wordpress-plugin',
             'install_path' => __DIR__ . '/../../',
             'aliases' => array(),

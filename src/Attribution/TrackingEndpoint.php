@@ -16,30 +16,6 @@ class TrackingEndpoint {
 
 	public function register(): void {
 		add_action( 'rest_api_init', [ $this, 'register_routes' ] );
-
-		// Bypass ALTCHA CAPTCHA for our tracking endpoint.
-		// ALTCHA runs at init:1 and blocks POST requests without a CAPTCHA token.
-		// Our tracking endpoint is a public beacon from anonymous visitors where
-		// CAPTCHA is impossible. Our payload signature provides CSRF protection.
-		// We must hook before ALTCHA (init:0) to modify its settings.
-		add_action( 'plugins_loaded', [ $this, 'register_altcha_bypass' ], 1 );
-	}
-
-	/**
-	 * Register the ALTCHA bypass by modifying its settings to exclude our endpoint.
-	 */
-	public function register_altcha_bypass(): void {
-		$uri = isset( $_SERVER['REQUEST_URI'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REQUEST_URI'] ) ) : '';
-
-		if ( false === strpos( $uri, 'blazeaid/v1/track' ) ) {
-			return;
-		}
-
-		// Remove ALTCHA's interceptor entirely for this request.
-		// It hooks at init:1, so we remove it before it fires.
-		add_action( 'init', static function () {
-			remove_action( 'init', 'altcha_interceptor', 1 );
-		}, 0 );
 	}
 
 	public function register_routes(): void {
@@ -76,6 +52,14 @@ class TrackingEndpoint {
 			return new \WP_REST_Response( [ 'success' => false ], 200 );
 		}
 
+		$landing = is_string( $payload['url'] ?? null ) ? $payload['url'] : '';
+		$hash    = VisitorIdentifier::hash();
+		$caps    = apply_filters( 'blazeaid_daily_write_caps', [ 'visits' => 5000, 'endpoint_log' => 2000, 'llms_txt' => 1000 ] );
+		// Throttle first: a repeat from the same visitor must not consume the daily cap.
+		if ( ! WriteGuard::allow( 'visit:' . $hash . ':' . md5( $landing ), 10 * MINUTE_IN_SECONDS ) || ! WriteGuard::under_daily_cap( 'visits', (int) $caps['visits'] ) ) {
+			return new \WP_REST_Response( [ 'success' => true ], 200 ); // Accepted, deliberately not stored.
+		}
+
 		$platform         = sanitize_text_field( $body['platform'] ?? '' );
 		$detection_method = sanitize_text_field( $body['detection_method'] ?? '' );
 
@@ -106,7 +90,7 @@ class TrackingEndpoint {
 				'referrer_url'     => $this->sanitize_url( $body['referrer_url'] ?? null ),
 				'landing_url'      => $this->sanitize_url( $payload['url'] ?? '' ),
 				'product_id'       => absint( $payload['product_id'] ?? 0 ) ?: null,
-				'visitor_hash'     => VisitorIdentifier::hash(),
+				'visitor_hash'     => $hash,
 				'utm_source'       => $this->sanitize_short( $body['utm_source'] ?? null ),
 				'utm_medium'       => $this->sanitize_short( $body['utm_medium'] ?? null ),
 				'utm_campaign'     => $this->sanitize_short( $body['utm_campaign'] ?? null ),
@@ -119,25 +103,27 @@ class TrackingEndpoint {
 			return new \WP_REST_Response( [ 'success' => false ], 200 );
 		}
 
-		return new \WP_REST_Response(
-			[
-				'success'  => true,
-				'visit_id' => $wpdb->insert_id,
-			],
-			200
-		);
+		return new \WP_REST_Response( [ 'success' => true ], 200 );
 	}
 
-	private function sanitize_url( ?string $url ): ?string {
-		if ( null === $url || '' === $url ) {
+	/**
+	 * @param mixed $url Raw request value; must be typed-checked since callers
+	 *                   send arbitrary JSON (arrays would otherwise crash esc_url_raw()).
+	 */
+	private function sanitize_url( $url ): ?string {
+		if ( ! is_string( $url ) || '' === $url ) {
 			return null;
 		}
 		$url = esc_url_raw( $url );
 		return mb_substr( $url, 0, 2048 ) ?: null;
 	}
 
-	private function sanitize_short( ?string $value ): ?string {
-		if ( null === $value || '' === $value ) {
+	/**
+	 * @param mixed $value Raw request value; must be type-checked since callers
+	 *                     send arbitrary JSON (arrays would otherwise crash sanitize_text_field()).
+	 */
+	private function sanitize_short( $value ): ?string {
+		if ( ! is_string( $value ) || '' === $value ) {
 			return null;
 		}
 		return mb_substr( sanitize_text_field( $value ), 0, 255 ) ?: null;

@@ -21,6 +21,10 @@ class GoogleForWoo implements CheckInterface {
 		$install_link = 'https://woocommerce.com/products/google-listings-and-ads/';
 
 		// Check for older Google product feed plugins.
+		if ( ! function_exists( 'is_plugin_active' ) ) {
+			require_once ABSPATH . 'wp-admin/includes/plugin.php';
+		}
+
 		if ( is_plugin_active( 'woocommerce-google-analytics-integration/woocommerce-google-analytics-integration.php' ) ) {
 			return [
 				'status'  => 'warning',

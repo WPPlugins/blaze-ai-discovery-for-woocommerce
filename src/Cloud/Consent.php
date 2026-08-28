@@ -28,10 +28,26 @@ class Consent {
 
 	public static function grant( int $user_id ): void {
 		self::save( true, $user_id );
+
+		/**
+		 * Fires after cloud consent is granted so modules can drop any cached
+		 * "nothing to do" answers and set their schedules up again.
+		 *
+		 * @param int $user_id The user who granted consent.
+		 */
+		do_action( 'blazeaid_consent_granted', $user_id );
 	}
 
 	public static function revoke( int $user_id ): void {
 		self::save( false, $user_id );
+
+		/**
+		 * Fires after cloud consent is withdrawn so modules can tear down
+		 * schedules and drop cloud-derived caches.
+		 *
+		 * @param int $user_id The user who revoked consent.
+		 */
+		do_action( 'blazeaid_consent_revoked', $user_id );
 	}
 
 	/**

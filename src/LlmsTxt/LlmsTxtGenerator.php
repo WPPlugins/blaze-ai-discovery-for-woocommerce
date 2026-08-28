@@ -148,7 +148,7 @@ class LlmsTxtGenerator {
 
 		if ( empty( $content ) ) {
 			$content = self::generate();
-			update_option( 'blazeaid_llms_txt_content', $content );
+			update_option( 'blazeaid_llms_txt_content', $content, false );
 		}
 
 		return $content;

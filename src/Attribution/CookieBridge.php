@@ -56,6 +56,13 @@ class CookieBridge {
 			return;
 		}
 
+		$source = self::normalise_source( $source );
+		$lp     = self::normalise_landing( $lp );
+
+		if ( null === $source ) {
+			return;
+		}
+
 		WC()->session->set(
 			self::SESSION_KEY,
 			[
@@ -64,6 +71,31 @@ class CookieBridge {
 				'landing_page' => $lp,
 			]
 		);
+	}
+
+	/**
+	 * Whitelist the attribution source against known platform slugs.
+	 *
+	 * @param string $raw Raw cookie value.
+	 * @return string|null Known platform slug, or null if unrecognised.
+	 */
+	public static function normalise_source( string $raw ): ?string {
+		$allowed = array_keys( Platforms::referrer_patterns() + [ 'google_ai' => [], 'other_ai' => [] ] );
+		return in_array( $raw, $allowed, true ) ? $raw : null;
+	}
+
+	/**
+	 * Reduce a landing-page cookie value to a path-only string, capped at 2048 chars.
+	 *
+	 * @param string $raw Raw cookie value.
+	 * @return string Path-only landing page, or '/' if invalid.
+	 */
+	public static function normalise_landing( string $raw ): string {
+		$path = (string) wp_parse_url( $raw, PHP_URL_PATH );
+		if ( '' === $path || '/' !== $path[0] || false !== strpos( $raw, '://' ) ) {
+			return '/';
+		}
+		return mb_substr( $path, 0, 2048 );
 	}
 
 	/**

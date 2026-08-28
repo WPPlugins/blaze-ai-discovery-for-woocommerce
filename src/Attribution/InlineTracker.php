@@ -98,9 +98,10 @@ class InlineTracker {
 			'else if(window.fetch){fetch(c.endpoint,{method:\'POST\',body:json,headers:{\'Content-Type\':\'application/json\'},keepalive:true});}' .
 			'else{var xhr=new XMLHttpRequest();xhr.open(\'POST\',c.endpoint);xhr.setRequestHeader(\'Content-Type\',\'application/json\');xhr.send(json);}' .
 			'var d=new Date();d.setTime(d.getTime()+30*24*60*60*1000);var ex=\'expires=\'+d.toUTCString();' .
-			'document.cookie=\'blazeaid_src=\'+platform+\';\'+ex+\';path=/;SameSite=Lax\';' .
-			'document.cookie=\'blazeaid_ts=\'+Math.floor(Date.now()/1000)+\';\'+ex+\';path=/;SameSite=Lax\';' .
-			'document.cookie=\'blazeaid_lp=\'+encodeURIComponent(window.location.pathname)+\';\'+ex+\';path=/;SameSite=Lax\';' .
+			'var sec=(location.protocol===\'https:\')?\';Secure\':\'\';' .
+			'document.cookie=\'blazeaid_src=\'+platform+\';\'+ex+\';path=/;SameSite=Lax\'+sec;' .
+			'document.cookie=\'blazeaid_ts=\'+Math.floor(Date.now()/1000)+\';\'+ex+\';path=/;SameSite=Lax\'+sec;' .
+			'document.cookie=\'blazeaid_lp=\'+encodeURIComponent(window.location.pathname)+\';\'+ex+\';path=/;SameSite=Lax\'+sec;' .
 			'});})();';
 	}
 }

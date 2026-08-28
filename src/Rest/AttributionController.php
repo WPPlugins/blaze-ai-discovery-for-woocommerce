@@ -85,6 +85,7 @@ class AttributionController {
 		global $wpdb;
 
 		$days      = absint( $request->get_param( 'days' ) );
+		$days      = min( max( $days, 1 ), 365 );
 		$threshold = gmdate( 'Y-m-d H:i:s', strtotime( "-{$days} days" ) );
 
 		// Total visits.
@@ -134,6 +135,7 @@ class AttributionController {
 		global $wpdb;
 
 		$days      = absint( $request->get_param( 'days' ) );
+		$days      = min( max( $days, 1 ), 365 );
 		$limit     = min( absint( $request->get_param( 'limit' ) ), 50 );
 		$threshold = gmdate( 'Y-m-d H:i:s', strtotime( "-{$days} days" ) );
 
@@ -176,6 +178,7 @@ class AttributionController {
 		global $wpdb;
 
 		$days      = absint( $request->get_param( 'days' ) );
+		$days      = min( max( $days, 1 ), 365 );
 		$threshold = gmdate( 'Y-m-d H:i:s', strtotime( "-{$days} days" ) );
 
 		$rows = $wpdb->get_results(

@@ -30,6 +30,9 @@ class CloudModule implements ModuleInterface {
 		$controller = new \BlazeAiDiscovery\Rest\CloudController();
 		$controller->register();
 
+		$ping = new \BlazeAiDiscovery\Rest\PingController();
+		$ping->register();
+
 		if ( is_admin() ) {
 			add_action( 'admin_notices', [ $this, 'render_notice' ] );
 			add_action( 'admin_post_' . self::ACTION, [ $this, 'handle_form' ] );
@@ -59,7 +62,7 @@ class CloudModule implements ModuleInterface {
 			<p><strong><?php esc_html_e( 'Blaze AI Discovery: enable cloud checks?', 'blaze-ai-discovery-for-woocommerce' ); ?></strong></p>
 			<p>
 				<?php
-				esc_html_e( "Cloud checks send your store's public URL to Blaze Commerce to measure page speed with Google PageSpeed Insights. No customer, order or product data is sent. All other features run locally.", 'blaze-ai-discovery-for-woocommerce' );
+				esc_html_e( "Cloud checks send your store's public URL (and one public product URL) to Blaze Commerce for the Google PageSpeed Insights check and the AI crawler access probe; no customer, order or user data is sent, and all other features run locally.", 'blaze-ai-discovery-for-woocommerce' );
 				?>
 				<a href="https://blazecommerce.io/privacy" target="_blank" rel="noopener noreferrer"><?php esc_html_e( 'Privacy policy', 'blaze-ai-discovery-for-woocommerce' ); ?></a>
 			</p>

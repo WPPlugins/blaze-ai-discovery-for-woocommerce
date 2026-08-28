@@ -23,6 +23,12 @@ class FeedModule implements ModuleInterface {
 		$scheduler = new FeedScheduler();
 		$scheduler->register();
 
+		add_action( 'admin_init', static function () use ( $scheduler ) {
+			if ( function_exists( 'as_has_scheduled_action' ) ) {
+				$scheduler->schedule();
+			}
+		} );
+
 		$controller = new \BlazeAiDiscovery\Rest\FeedController();
 		$controller->register();
 	}

@@ -1,18 +1,31 @@
 <?php
+/**
+ * "Robots.txt — AI Crawlers" audit row: does robots.txt disallow any of the
+ * headline AI crawlers? Uses the same parser, paths and evaluation as the
+ * "AI Crawler Access" row (CrawlerAccess\RobotsParser / RobotsRules /
+ * CrawlerAccessCheck::robots_result) so the two rows cannot disagree.
+ *
+ * @package BlazeAiDiscovery
+ */
 
 namespace BlazeAiDiscovery\Audit\Checks;
 
 defined( 'ABSPATH' ) || exit;
 
+use BlazeAiDiscovery\Audit\CrawlerAccess\CrawlerAccessCheck;
+use BlazeAiDiscovery\Audit\CrawlerAccess\RobotsParser;
+use BlazeAiDiscovery\Audit\CrawlerAccess\RobotsRules;
+use BlazeAiDiscovery\Audit\CrawlerAccess\SelfFetch;
+
 class RobotsTxt implements CheckInterface {
 
 	/** AI crawlers to check for blocks. */
 	private const AI_BOTS = [
-		'GPTBot'           => 'ChatGPT',
-		'ChatGPT-User'     => 'ChatGPT',
+		'GPTBot'            => 'ChatGPT',
+		'ChatGPT-User'      => 'ChatGPT',
 		'Google-Extended'   => 'Google AI',
-		'PerplexityBot'    => 'Perplexity',
-		'ClaudeBot'        => 'Claude',
+		'PerplexityBot'     => 'Perplexity',
+		'ClaudeBot'         => 'Claude',
 		'Applebot-Extended' => 'Apple AI',
 	];
 
@@ -21,9 +34,9 @@ class RobotsTxt implements CheckInterface {
 	}
 
 	public function run(): array {
-		$robots_url = home_url( '/robots.txt' );
-		$response   = wp_remote_get( $robots_url, [
-			'timeout' => 10,
+		$response = wp_remote_get( SelfFetch::robots_url(), [
+			'timeout'    => 10,
+			'user-agent' => SelfFetch::user_agent(),
 		] );
 
 		if ( is_wp_error( $response ) ) {
@@ -33,12 +46,22 @@ class RobotsTxt implements CheckInterface {
 			];
 		}
 
-		$body    = wp_remote_retrieve_body( $response );
-		$blocked = [];
+		$code = (int) wp_remote_retrieve_response_code( $response );
+		if ( $code >= 500 ) {
+			return [
+				'status'  => 'warning',
+				'message' => __( 'Could not read robots.txt. Ensure it is accessible.', 'blaze-ai-discovery-for-woocommerce' ),
+			];
+		}
 
+		// A missing robots.txt (404) disallows nobody.
+		$body  = ( $code >= 200 && $code < 300 ) ? (string) wp_remote_retrieve_body( $response ) : '';
+		$rules = RobotsParser::parse( $body );
+		$paths = CrawlerAccessCheck::robots_paths( CrawlerAccessCheck::product_url() );
+
+		$blocked = [];
 		foreach ( self::AI_BOTS as $bot => $platform ) {
-			// Check for User-agent: BotName followed by Disallow: /
-			if ( preg_match( '/User-agent:\s*' . preg_quote( $bot, '/' ) . '\s*\n\s*Disallow:\s*\//mi', $body ) ) {
+			if ( self::disallowed( CrawlerAccessCheck::robots_result( $rules, $bot, $paths ) ) ) {
 				$blocked[] = "{$platform} ({$bot})";
 			}
 		}
@@ -58,5 +81,9 @@ class RobotsTxt implements CheckInterface {
 			'status'  => 'pass',
 			'message' => __( 'Robots.txt does not block any known AI crawlers.', 'blaze-ai-discovery-for-woocommerce' ),
 		];
+	}
+
+	private static function disallowed( string $result ): bool {
+		return in_array( $result, [ RobotsRules::DISALLOWED_NAMED, RobotsRules::DISALLOWED_WILDCARD ], true );
 	}
 }

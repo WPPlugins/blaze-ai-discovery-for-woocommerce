@@ -18,6 +18,10 @@ class GooglePluginDetector {
 	 * Check if the older Google product feed integration is active.
 	 */
 	public static function has_google_analytics(): bool {
+		if ( ! function_exists( 'is_plugin_active' ) ) {
+			require_once ABSPATH . 'wp-admin/includes/plugin.php';
+		}
+
 		return is_plugin_active( 'woocommerce-google-analytics-integration/woocommerce-google-analytics-integration.php' );
 	}
 

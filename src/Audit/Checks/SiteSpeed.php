@@ -64,7 +64,7 @@ class SiteSpeed implements CheckInterface {
 
 		$body = json_decode( wp_remote_retrieve_body( $response ), true );
 
-		if ( ! is_array( $body ) || ! isset( $body['score'] ) ) {
+		if ( ! is_array( $body ) || ! isset( $body['score'] ) || ! is_numeric( $body['score'] ) ) {
 			return self::fallback_check( __( 'Unexpected response from PageSpeed service.', 'blaze-ai-discovery-for-woocommerce' ) );
 		}
 
@@ -72,20 +72,10 @@ class SiteSpeed implements CheckInterface {
 
 		// Build metrics string from returned data.
 		$metrics = [];
-		if ( ! empty( $body['fcp'] ) ) {
-			$metrics[] = 'FCP: ' . $body['fcp'];
-		}
-		if ( ! empty( $body['lcp'] ) ) {
-			$metrics[] = 'LCP: ' . $body['lcp'];
-		}
-		if ( isset( $body['cls'] ) ) {
-			$metrics[] = 'CLS: ' . $body['cls'];
-		}
-		if ( ! empty( $body['tbt'] ) ) {
-			$metrics[] = 'TBT: ' . $body['tbt'];
-		}
-		if ( ! empty( $body['si'] ) ) {
-			$metrics[] = 'SI: ' . $body['si'];
+		foreach ( [ 'fcp' => 'FCP', 'lcp' => 'LCP', 'cls' => 'CLS', 'tbt' => 'TBT', 'si' => 'SI' ] as $key => $label ) {
+			if ( isset( $body[ $key ] ) && is_scalar( $body[ $key ] ) && '' !== (string) $body[ $key ] ) {
+				$metrics[] = $label . ': ' . mb_substr( sanitize_text_field( (string) $body[ $key ] ), 0, 32 );
+			}
 		}
 
 		$metrics_str = ! empty( $metrics ) ? ' (' . implode( ', ', $metrics ) . ')' : '';

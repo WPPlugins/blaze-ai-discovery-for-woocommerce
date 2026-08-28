@@ -22,6 +22,10 @@ class ExistingFeedPlugins implements CheckInterface {
 			'pinterest-for-woocommerce/pinterest-for-woocommerce.php' => 'Pinterest for WooCommerce',
 		];
 
+		if ( ! function_exists( 'is_plugin_active' ) ) {
+			require_once ABSPATH . 'wp-admin/includes/plugin.php';
+		}
+
 		foreach ( $plugins as $path => $name ) {
 			if ( is_plugin_active( $path ) ) {
 				$found[] = $name;

@@ -9,6 +9,7 @@ namespace BlazeAiDiscovery\Audit;
 
 defined( 'ABSPATH' ) || exit;
 
+use BlazeAiDiscovery\Audit\Checks\CheckInterface;
 use BlazeAiDiscovery\Database\Tables;
 
 class AuditRunner {
@@ -30,7 +31,15 @@ class AuditRunner {
 			new Checks\RobotsTxt(),
 			new Checks\LlmsTxtExists(),
 			new Checks\ExistingFeedPlugins(),
+			new CrawlerAccess\CrawlerAccessCheck(),
 		];
+
+		/**
+		 * Filter the list of audit checks before they run.
+		 *
+		 * @param CheckInterface[] $checks Check instances, in run order.
+		 */
+		$checks = apply_filters( 'blazeaid_audit_checks', $checks );
 
 		$results = [];
 		$worst   = 'pass';

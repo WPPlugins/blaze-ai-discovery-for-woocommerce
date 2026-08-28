@@ -36,6 +36,12 @@ class AdminModule implements ModuleInterface {
 
 			$meta_box = new ProductMetaBox();
 			$meta_box->register();
+
+			$privacy_policy = new PrivacyPolicy();
+			$privacy_policy->register();
+
+			$plugin_links = new PluginLinks();
+			$plugin_links->register();
 		}
 	}
 
@@ -78,6 +84,15 @@ class AdminModule implements ModuleInterface {
 			__( 'Store Audit', 'blaze-ai-discovery-for-woocommerce' ),
 			'manage_woocommerce',
 			'blazeaid-audit',
+			[ $this, 'render_dashboard' ]
+		);
+
+		add_submenu_page(
+			'blazeaid',
+			__( 'AI Visibility', 'blaze-ai-discovery-for-woocommerce' ),
+			__( 'AI Visibility', 'blaze-ai-discovery-for-woocommerce' ),
+			'manage_woocommerce',
+			'blazeaid-visibility',
 			[ $this, 'render_dashboard' ]
 		);
 

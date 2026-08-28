@@ -1,6 +1,6 @@
 <?php
 /**
- * Registers and boots feature modules based on tier and license.
+ * Registers and boots feature modules.
  *
  * @package BlazeAiDiscovery
  */
@@ -22,6 +22,7 @@ class ModuleRegistry {
 
 	public function register_modules(): void {
 		$module_classes = [
+			Database\DatabaseModule::class,
 			Attribution\AttributionModule::class,
 			Scoring\ScoringModule::class,
 			Schema\SchemaModule::class,
@@ -29,18 +30,13 @@ class ModuleRegistry {
 			MerchantCenter\MerchantCenterModule::class,
 			LlmsTxt\LlmsTxtModule::class,
 			Cloud\CloudModule::class,
+			Cloud\VisibilityModule::class,
 			Audit\AuditModule::class,
 			Admin\AdminModule::class,
 		];
 
-		$license = $this->container->get( 'license' );
-
 		foreach ( $module_classes as $class ) {
 			$module = new $class( $this->container );
-
-			if ( 'paid' === $module->get_tier() && ! $license->is_active() ) {
-				continue;
-			}
 
 			$this->modules[] = $module;
 		}

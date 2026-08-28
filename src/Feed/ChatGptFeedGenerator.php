@@ -75,6 +75,11 @@ class ChatGptFeedGenerator {
 	 * @return array|null Feed entry or null if invalid.
 	 */
 	private static function build_entry( \WC_Product $product, ?\WC_Product $parent = null ): ?array {
+		$source = $parent ?: $product;
+		if ( 'hidden' === $source->get_catalog_visibility() || '' !== (string) get_post_field( 'post_password', $source->get_id() ) ) {
+			return null;
+		}
+
 		$price = $product->get_price();
 		if ( '' === $price || null === $price ) {
 			return null;
@@ -87,9 +92,8 @@ class ChatGptFeedGenerator {
 			return null;
 		}
 
-		$source = $parent ?: $product;
-		$desc   = wp_strip_all_tags( $source->get_short_description() ?: $source->get_description() );
-		$brand  = BrandPresence::detect_brand( $source );
+		$desc  = wp_strip_all_tags( $source->get_short_description() ?: $source->get_description() );
+		$brand = BrandPresence::detect_brand( $source );
 
 		if ( '' === trim( (string) $brand ) ) {
 			/**

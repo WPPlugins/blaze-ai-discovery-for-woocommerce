@@ -9,7 +9,11 @@ use BlazeAiDiscovery\ModuleInterface;
 
 class AuditModule implements ModuleInterface {
 
-	private const AUDIT_HOOK = 'blazeaid_run_audit';
+	/** Action Scheduler hook that runs a full audit in the background. */
+	public const AUDIT_HOOK = 'blazeaid_run_audit';
+
+	/** Action Scheduler group for every audit action. */
+	public const AUDIT_GROUP = 'blazeaid';
 
 	private Container $container;
 
@@ -46,7 +50,7 @@ class AuditModule implements ModuleInterface {
 
 		// Schedule to run in the background, not on this page load.
 		if ( function_exists( 'as_enqueue_async_action' ) ) {
-			as_enqueue_async_action( self::AUDIT_HOOK, [], 'blazeaid' );
+			as_enqueue_async_action( self::AUDIT_HOOK, [], self::AUDIT_GROUP );
 		}
 	}
 

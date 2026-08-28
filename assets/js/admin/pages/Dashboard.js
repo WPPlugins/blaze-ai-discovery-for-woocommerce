@@ -1,7 +1,126 @@
 import { useState, useEffect } from '@wordpress/element';
-import { Card, CardHeader, CardBody, Spinner, SelectControl } from '@wordpress/components';
-import { __ } from '@wordpress/i18n';
+import { Card, CardHeader, CardBody, Spinner, SelectControl, Button } from '@wordpress/components';
+import { __, sprintf } from '@wordpress/i18n';
 import apiFetch from '@wordpress/api-fetch';
+import { StatDelta } from '../components/PayloadRenderer';
+
+// The crawler-access audit row, if the latest audit has one.
+const crawlerAccessResult = ( audit ) =>
+	( audit?.results || [] ).find( ( r ) => Array.isArray( r.crawlers ) ) || null;
+
+const blockedRetrievalCrawlers = ( result ) =>
+	( result?.crawlers || [] ).filter(
+		( c ) => c.class === 'retrieval' && typeof c.verdict === 'string' && c.verdict.startsWith( 'blocked_' )
+	);
+
+// Higher wins when choosing which blocked crawler's layer the alert links to.
+const VERDICT_SEVERITY = { blocked_edge: 3, blocked_robots: 2, challenged: 1 };
+
+// The fix link for the most severe blocked crawler's layer; the first link
+// only when no entry matches that layer.
+const fixLinkFor = ( result, blocked ) => {
+	const links = result?.fix_links || [];
+	const worst = blocked.reduce(
+		( top, c ) => ( ! top || ( VERDICT_SEVERITY[ c.verdict ] || 0 ) > ( VERDICT_SEVERITY[ top.verdict ] || 0 ) ? c : top ),
+		null
+	);
+	const match = worst && worst.layer ? links.find( ( l ) => l.layer === worst.layer ) : null;
+	return match || links[ 0 ] || null;
+};
+
+function CrawlerBlockedAlert( { result } ) {
+	const blocked = blockedRetrievalCrawlers( result );
+	if ( ! blocked.length ) {
+		return null;
+	}
+	const fix = fixLinkFor( result, blocked );
+	const names = blocked.map( ( c ) => c.name ).join( ', ' );
+	const sentence = blocked.length === 1
+		? sprintf(
+			/* translators: %s: crawler name */
+			__( '%s is blocked, so the AI assistant behind it cannot read your product pages when a shopper asks about them.', 'blaze-ai-discovery-for-woocommerce' ),
+			names
+		)
+		: sprintf(
+			/* translators: %s: comma-separated list of crawler names */
+			__( '%s are blocked, so the AI assistants behind them cannot read your product pages when a shopper asks about them.', 'blaze-ai-discovery-for-woocommerce' ),
+			names
+		);
+
+	return (
+		<Card style={ { marginBottom: 16, borderLeft: '4px solid #d63638' } }>
+			<CardBody style={ { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 16, flexWrap: 'wrap' } }>
+				<div style={ { minWidth: 0, flex: 1 } }>
+					<p style={ { margin: 0, fontWeight: 600, fontSize: 15 } }>
+						{ __( "AI shopping assistants can't reach your store", 'blaze-ai-discovery-for-woocommerce' ) }
+					</p>
+					<p style={ { margin: '4px 0 0', color: '#555', fontSize: 13 } }>{ sentence }</p>
+				</div>
+				<div style={ { display: 'flex', alignItems: 'center', gap: 12, flexShrink: 0 } }>
+					{ fix && (
+						<Button variant="primary" href={ fix.url } target="_blank" rel="noopener noreferrer">
+							{ fix.label }
+						</Button>
+					) }
+					<a href="admin.php?page=blazeaid-audit">{ __( 'View audit', 'blaze-ai-discovery-for-woocommerce' ) }</a>
+				</div>
+			</CardBody>
+		</Card>
+	);
+}
+
+// The first stat block of the `mentions` section of a ready visibility payload.
+const mentionsStat = ( visibility ) => {
+	if ( ! visibility || visibility.state !== 'ready' ) {
+		return null;
+	}
+	const section = ( visibility.payload?.sections || [] ).find( ( s ) => s.id === 'mentions' );
+	return ( section?.blocks || [] ).find( ( b ) => b.type === 'stat' ) || null;
+};
+
+function VisibilityCard( { visibility } ) {
+	const stat = mentionsStat( visibility );
+	return (
+		<Card>
+			<CardBody style={ { padding: 20, display: 'flex', alignItems: 'center', gap: 16 } }>
+				<div style={ {
+					fontSize: 22,
+					fontWeight: 'bold',
+					width: 56,
+					height: 56,
+					borderRadius: '50%',
+					display: 'flex',
+					alignItems: 'center',
+					justifyContent: 'center',
+					background: stat ? '#e7f0fa' : '#f0f0f0',
+					color: stat ? '#2271b1' : '#757575',
+					flexShrink: 0,
+				} }>
+					{ stat ? new Intl.NumberFormat().format( stat.value ?? 0 ) : '?' }
+				</div>
+				<div style={ { minWidth: 0 } }>
+					<p style={ { margin: 0, fontWeight: 600 } }>
+						{ __( 'AI mentions last month', 'blaze-ai-discovery-for-woocommerce' ) }
+					</p>
+					{ stat ? (
+						<>
+							<StatDelta delta={ stat.delta } deltaLabel={ stat.delta_label } />
+							<p style={ { margin: '4px 0 0', color: '#757575', fontSize: 13 } }>
+								<a href="admin.php?page=blazeaid-visibility">{ __( 'View details', 'blaze-ai-discovery-for-woocommerce' ) }</a>
+							</p>
+						</>
+					) : (
+						<p style={ { margin: '4px 0 0', color: '#757575', fontSize: 13 } }>
+							<a href="admin.php?page=blazeaid-visibility">
+								{ __( 'See how often AI assistants mention your store', 'blaze-ai-discovery-for-woocommerce' ) }
+							</a>
+						</p>
+					) }
+				</div>
+			</CardBody>
+		</Card>
+	);
+}
 
 export default function Dashboard() {
 	const [ summary, setSummary ] = useState( null );
@@ -9,6 +128,7 @@ export default function Dashboard() {
 	const [ trend, setTrend ] = useState( [] );
 	const [ audit, setAudit ] = useState( null );
 	const [ storeScore, setStoreScore ] = useState( null );
+	const [ visibility, setVisibility ] = useState( null );
 	const [ days, setDays ] = useState( '30' );
 	const [ loading, setLoading ] = useState( true );
 
@@ -20,12 +140,14 @@ export default function Dashboard() {
 			apiFetch( { path: `/blazeaid/v1/attribution/trend?days=${ days }` } ),
 			apiFetch( { path: '/blazeaid/v1/audit' } ).catch( () => null ),
 			apiFetch( { path: '/blazeaid/v1/scores/summary' } ).catch( () => null ),
-		] ).then( ( [ s, p, t, a, sc ] ) => {
+			apiFetch( { path: '/blazeaid/v1/visibility' } ).catch( () => null ),
+		] ).then( ( [ s, p, t, a, sc, v ] ) => {
 			setSummary( s );
 			setProducts( p );
 			setTrend( t );
 			setAudit( a );
 			setStoreScore( sc );
+			setVisibility( v );
 			setLoading( false );
 		} ).catch( () => setLoading( false ) );
 	}, [ days ] );
@@ -53,6 +175,8 @@ export default function Dashboard() {
 					onChange={ setDays }
 				/>
 			</div>
+
+			<CrawlerBlockedAlert result={ crawlerAccessResult( audit ) } />
 
 			{ /* Summary cards */ }
 			<div style={ { display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 16, marginBottom: 24 } }>
@@ -86,7 +210,7 @@ export default function Dashboard() {
 			</div>
 
 			{ /* Store health row */ }
-			<div style={ { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16, marginBottom: 16 } }>
+			<div style={ { display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 16, marginBottom: 16 } }>
 				{ /* AI Readiness Score */ }
 				<Card>
 					<CardBody style={ { padding: 20, display: 'flex', alignItems: 'center', gap: 16 } }>
@@ -188,6 +312,9 @@ export default function Dashboard() {
 						) }
 					</CardBody>
 				</Card>
+
+				{ /* AI Visibility summary */ }
+				<VisibilityCard visibility={ visibility } />
 			</div>
 
 			{ /* Platform breakdown */ }

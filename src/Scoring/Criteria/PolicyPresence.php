@@ -47,7 +47,7 @@ class PolicyPresence implements CriterionInterface {
 		} else {
 			$issues[] = [
 				'severity' => 'warning',
-				'message'  => __( 'No return policy configured. AI agents prefer products with clear return policies. Set this up in AI Discovery > Settings.', 'blaze-ai-discovery-for-woocommerce' ),
+				'message'  => __( 'No return policy configured. AI agents prefer products with clear return policies. Set a Refund and Returns Policy page under WooCommerce > Settings > Advanced.', 'blaze-ai-discovery-for-woocommerce' ),
 			];
 		}
 

@@ -1,8 +1,9 @@
 <?php
 /**
  * Plugin Name: Blaze AI Discovery for WooCommerce
+ * Plugin URI:  https://blazecommerce.io/blaze-ai-discovery/
  * Description: Make your WooCommerce store visible to AI shopping agents. Tracks AI-referred traffic, scores product AI-readiness, enhances Schema.org markup, and generates ChatGPT merchant feeds.
- * Version:     1.0.1
+ * Version:     1.1.0
  * Author:      Blaze Commerce
  * Author URI:  https://blazecommerce.io
  * License:     GPL-2.0-or-later
@@ -20,11 +21,12 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'BLAZEAID_VERSION', '1.0.1' );
+define( 'BLAZEAID_VERSION', '1.1.0' );
 define( 'BLAZEAID_FILE', __FILE__ );
 define( 'BLAZEAID_PATH', plugin_dir_path( __FILE__ ) );
 define( 'BLAZEAID_URL', plugin_dir_url( __FILE__ ) );
 define( 'BLAZEAID_BASENAME', plugin_basename( __FILE__ ) );
+define( 'BLAZEAID_PLUGIN_PAGE_URL', 'https://blazecommerce.io/blaze-ai-discovery/' );
 
 /**
  * Autoloader.
@@ -33,16 +35,14 @@ if ( file_exists( BLAZEAID_PATH . 'vendor/autoload.php' ) ) {
 	require_once BLAZEAID_PATH . 'vendor/autoload.php';
 }
 
+require_once BLAZEAID_PATH . 'src/Support/track-request.php';
+
 /**
- * Bypass ALTCHA CAPTCHA for our public tracking endpoint.
- *
- * ALTCHA registers its interceptor at init:1 during plugin file inclusion.
- * Our tracking endpoint is a sendBeacon from anonymous visitors where CAPTCHA
- * is impossible. We remove ALTCHA's interceptor before it fires, only for
- * requests to our tracking endpoint. Our payload signature provides CSRF
- * protection instead.
+ * ALTCHA hooks its interceptor at init:1 and would block our anonymous
+ * sendBeacon POST. Unhook it ONLY for the exact tracking route (method + path),
+ * never on a substring match — see docs/security/2026-08-28-security-review-v1.0.1.md H1.
  */
-if ( isset( $_SERVER['REQUEST_URI'] ) && false !== strpos( sanitize_text_field( wp_unslash( $_SERVER['REQUEST_URI'] ) ), 'blazeaid/v1/track' ) ) {
+if ( blazeaid_current_request_is_track() ) {
 	add_action( 'init', static function () {
 		remove_action( 'init', 'altcha_interceptor', 1 );
 	}, 0 );
@@ -116,7 +116,11 @@ function blazeaid_deactivate(): void {
 		as_unschedule_all_actions( 'blazeaid_retention_cleanup' );
 		as_unschedule_all_actions( 'blazeaid_batch_score' );
 		as_unschedule_all_actions( 'blazeaid_feed_refresh' );
+		as_unschedule_all_actions( 'blazeaid_run_audit' );
+		as_unschedule_all_actions( 'blazeaid_visibility_monthly' );
+		as_unschedule_all_actions( 'blazeaid_visibility_refresh' );
 	}
+	delete_transient( 'blazeaid_visibility_sched' );
 
 	flush_rewrite_rules();
 }
