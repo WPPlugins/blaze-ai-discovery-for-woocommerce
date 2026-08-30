@@ -2,6 +2,7 @@ import { useState, useEffect } from '@wordpress/element';
 import { Card, CardHeader, CardBody, Button, Spinner } from '@wordpress/components';
 import { __, sprintf } from '@wordpress/i18n';
 import apiFetch from '@wordpress/api-fetch';
+import JobsHealthNotice, { fetchJobsHealth } from '../components/JobsHealthNotice';
 
 const severityStyle = ( severity ) => {
 	switch ( severity ) {
@@ -122,17 +123,26 @@ export default function Products() {
 	const [ progress, setProgress ] = useState( null );
 	const [ loading, setLoading ] = useState( true );
 	const [ scoring, setScoring ] = useState( false );
+	const [ jobsHealth, setJobsHealth ] = useState( null );
 
-	const loadData = () => {
-		setLoading( true );
+	// Refetch everything; `initial` shows the page spinner (which would
+	// unmount the jobs notice and lose its result line on a later refetch).
+	const loadData = ( initial = true ) => {
+		if ( initial ) {
+			setLoading( true );
+		}
 		Promise.all( [
 			apiFetch( { path: '/blazeaid/v1/scores/summary' } ),
 			apiFetch( { path: '/blazeaid/v1/scores/products?per_page=100&order=ASC' } ),
 			apiFetch( { path: '/blazeaid/v1/scores/progress' } ),
-		] ).then( ( [ s, p, pr ] ) => {
+			fetchJobsHealth(),
+		] ).then( ( [ s, p, pr, h ] ) => {
 			setSummary( s );
 			setProducts( p );
 			setProgress( pr );
+			if ( h ) {
+				setJobsHealth( h );
+			}
 			if ( pr?.status === 'running' ) {
 				// A background run (activation, catch-up) is in flight: poll it like a click-started one.
 				setScoring( true );
@@ -141,7 +151,7 @@ export default function Products() {
 		} ).catch( () => setLoading( false ) );
 	};
 
-	useEffect( loadData, [] );
+	useEffect( () => loadData( true ), [] );
 
 	useEffect( () => {
 		if ( ! scoring ) return;
@@ -182,6 +192,8 @@ export default function Products() {
 					{ scoring ? __( 'Scoring...', 'blaze-ai-discovery-for-woocommerce' ) : __( 'Recalculate All', 'blaze-ai-discovery-for-woocommerce' ) }
 				</Button>
 			</div>
+
+			<JobsHealthNotice health={ jobsHealth } onRunNow={ () => loadData( false ) } />
 
 			{ scoring && progress?.status === 'running' && (
 				<Card style={ { marginBottom: 16 } }>

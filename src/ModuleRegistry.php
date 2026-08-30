@@ -32,6 +32,7 @@ class ModuleRegistry {
 			Cloud\CloudModule::class,
 			Cloud\VisibilityModule::class,
 			Audit\AuditModule::class,
+			Jobs\JobsModule::class,
 			Onboarding\OnboardingModule::class,
 			Admin\AdminModule::class,
 		];

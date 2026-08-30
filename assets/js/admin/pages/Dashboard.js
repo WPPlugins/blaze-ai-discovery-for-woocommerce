@@ -4,10 +4,16 @@ import { __, _n, sprintf } from '@wordpress/i18n';
 import apiFetch from '@wordpress/api-fetch';
 import CloudChecksModal from '../components/CloudChecksModal';
 import CloudConsentCard from '../components/CloudConsentCard';
+import JobsHealthNotice, { fetchJobsHealth } from '../components/JobsHealthNotice';
 
-// First-run polling: GET /audit every 5 s for up to 3 min.
+// First-run polling: GET /audit every 5 s for 3 min, then every 30 s up to
+// 20 min (a queue that only moves on visits can take that long).
 const AUDIT_POLL_MS = 5000;
 const AUDIT_POLL_LIMIT_MS = 180000;
+const AUDIT_SLOW_POLL_MS = 30000;
+const AUDIT_POLL_MAX_MS = 20 * 60 * 1000;
+// Ask GET /jobs/health once the first-run card has been showing this long.
+const JOBS_HEALTH_CHECK_MS = 60000;
 
 const pluginVersion = () => window.blazeaid?.version || '';
 
@@ -84,24 +90,26 @@ function CrawlerBlockedAlert( { result } ) {
 	);
 }
 
-function FirstRunCard( { timedOut, running, onRunNow } ) {
+function FirstRunCard( { slow, running, error, onRunNow } ) {
 	return (
 		<Card style={ { marginBottom: 16 } }>
 			<CardBody style={ { display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap' } }>
-				{ ! timedOut && <Spinner style={ { margin: 0 } } /> }
+				{ ( ! slow || running ) && <Spinner style={ { margin: 0 } } /> }
 				<div style={ { minWidth: 0, flex: 1 } }>
 					<p style={ { margin: 0, fontWeight: 600, fontSize: 15 } }>
-						{ timedOut
-							? __( 'Your first store audit has not finished yet.', 'blaze-ai-discovery-for-woocommerce' )
+						{ slow
+							? __( 'Still queued — your site\'s background jobs haven\'t run it yet.', 'blaze-ai-discovery-for-woocommerce' )
 							: __( 'Your first store audit is running — results in about a minute.', 'blaze-ai-discovery-for-woocommerce' ) }
 					</p>
-					{ timedOut && (
+					{ slow && (
 						<p style={ { margin: '4px 0 0', color: '#555', fontSize: 13 } }>
-							{ __( 'Background tasks may be paused on this site. Run it now instead.', 'blaze-ai-discovery-for-woocommerce' ) }
+							{ error
+								? __( 'The audit could not run on this request. Try again, or check the notice above.', 'blaze-ai-discovery-for-woocommerce' )
+								: __( 'You can run it on this page load instead — it takes up to a minute.', 'blaze-ai-discovery-for-woocommerce' ) }
 						</p>
 					) }
 				</div>
-				{ timedOut && (
+				{ slow && (
 					<Button variant="primary" onClick={ onRunNow } isBusy={ running } disabled={ running }>
 						{ __( 'Run audit now', 'blaze-ai-discovery-for-woocommerce' ) }
 					</Button>
@@ -354,8 +362,10 @@ export default function Dashboard() {
 	const [ modalOpen, setModalOpen ] = useState( false );
 	const [ modalBusy, setModalBusy ] = useState( false );
 	const [ consentBusy, setConsentBusy ] = useState( false );
-	const [ firstRunTimedOut, setFirstRunTimedOut ] = useState( false );
+	const [ firstRunSlow, setFirstRunSlow ] = useState( false );
 	const [ runningNow, setRunningNow ] = useState( false );
+	const [ runNowError, setRunNowError ] = useState( false );
+	const [ jobsHealth, setJobsHealth ] = useState( null );
 	const [ probeState, setProbeState ] = useState( null ); // null | 'waiting' | 'done'
 	const [ reminderOpen, setReminderOpen ] = useState( false );
 
@@ -367,9 +377,12 @@ export default function Dashboard() {
 	const dismissedWithAudit = useRef( false );
 	useEffect( () => () => { pollToken.current += 1; }, [] );
 
-	const pollAudit = ( done, onTimeout ) => {
+	// Polls GET /audit until done(data) is true: every 5 s for 3 min, then
+	// (after calling onSlow once) every 30 s until 20 min have passed.
+	const pollAudit = ( done, onSlow ) => {
 		const token = ++pollToken.current;
 		const startedAt = Date.now();
+		let slowNotified = false;
 		const tick = () => {
 			if ( token !== pollToken.current ) {
 				return;
@@ -386,10 +399,18 @@ export default function Dashboard() {
 							return;
 						}
 					}
-					if ( Date.now() - startedAt >= AUDIT_POLL_LIMIT_MS ) {
-						if ( onTimeout ) {
-							onTimeout();
+					const elapsed = Date.now() - startedAt;
+					if ( elapsed >= AUDIT_POLL_MAX_MS ) {
+						return;
+					}
+					if ( elapsed >= AUDIT_POLL_LIMIT_MS ) {
+						if ( ! slowNotified ) {
+							slowNotified = true;
+							if ( onSlow ) {
+								onSlow();
+							}
 						}
+						setTimeout( tick, AUDIT_SLOW_POLL_MS );
 						return;
 					}
 					setTimeout( tick, AUDIT_POLL_MS );
@@ -397,6 +418,13 @@ export default function Dashboard() {
 		};
 		setTimeout( tick, AUDIT_POLL_MS );
 	};
+
+	const refreshJobsHealth = () => fetchJobsHealth().then( ( h ) => {
+		if ( h ) {
+			setJobsHealth( h );
+		}
+		return h;
+	} );
 
 	useEffect( () => {
 		setLoading( true );
@@ -407,13 +435,17 @@ export default function Dashboard() {
 			apiFetch( { path: '/blazeaid/v1/audit' } ).catch( () => null ),
 			apiFetch( { path: '/blazeaid/v1/scores/summary' } ).catch( () => null ),
 			apiFetch( { path: '/blazeaid/v1/visibility' } ).catch( () => null ),
-		] ).then( ( [ s, p, t, a, sc, v ] ) => {
+			fetchJobsHealth(),
+		] ).then( ( [ s, p, t, a, sc, v, h ] ) => {
 			setSummary( s );
 			setProducts( p );
 			setTrend( t );
 			setAudit( a );
 			setStoreScore( sc );
 			setVisibility( v );
+			if ( h ) {
+				setJobsHealth( h );
+			}
 			setLoading( false );
 		} ).catch( () => setLoading( false ) );
 	}, [ days ] );
@@ -462,14 +494,28 @@ export default function Dashboard() {
 	}, [ loading, visibility?.state, consent?.granted, audit ] ); // eslint-disable-line react-hooks/exhaustive-deps
 
 	// First run: no audit yet, so the activation audit is still queued. Poll
-	// until one lands; after 3 min offer to run it on the request thread.
+	// until one lands; after 3 min say it is still queued and offer to run it
+	// on the request thread (polling continues, slower, up to 20 min).
 	useEffect( () => {
 		if ( loading || audit || firstRunStarted.current ) {
 			return;
 		}
 		firstRunStarted.current = true;
-		pollAudit( ( d ) => !! d.run_at, () => setFirstRunTimedOut( true ) );
-	}, [ loading, audit ] );
+		pollAudit( ( d ) => !! d.run_at, () => {
+			setFirstRunSlow( true );
+			refreshJobsHealth();
+		} );
+	}, [ loading, audit ] ); // eslint-disable-line react-hooks/exhaustive-deps
+
+	// While the first-run card is up, ask once (at 60 s) whether the queue is
+	// moving, so the background-jobs notice appears without a reload.
+	useEffect( () => {
+		if ( loading || audit ) {
+			return undefined;
+		}
+		const timer = setTimeout( refreshJobsHealth, JOBS_HEALTH_CHECK_MS );
+		return () => clearTimeout( timer );
+	}, [ loading, audit ] ); // eslint-disable-line react-hooks/exhaustive-deps
 
 	// The cloud-checks offer: once per plugin version while consent is off.
 	useEffect( () => {
@@ -498,25 +544,55 @@ export default function Dashboard() {
 		recordOnboarding( 'reminder_shown' ).then( setOnboarding ).catch( () => {} );
 	}, [ loading, modalOpen, audit, consent, onboarding ] );
 
+	// Run the audit on this request (force) and show the result at once.
+	// A run that fails (timeout, 5xx) restarts the first-run poll: the
+	// queued copy may still land, or the owner can click again.
 	const runAuditNow = () => {
 		setRunningNow( true );
-		setFirstRunTimedOut( false );
-		return apiFetch( { path: '/blazeaid/v1/audit/run', method: 'POST' } )
+		setRunNowError( false );
+		pollToken.current += 1; // stop the first-run poll; the result arrives here.
+		const failed = () => {
+			setRunNowError( true );
+			setFirstRunSlow( true );
+			if ( ! audit ) {
+				pollAudit( ( d ) => !! d.run_at, () => setFirstRunSlow( true ) );
+			}
+			return false;
+		};
+		return apiFetch( { path: '/blazeaid/v1/audit/run', method: 'POST', data: { force: true } } )
 			.then( ( data ) => {
-				if ( data && data.queued ) {
-					pollAudit( ( d ) => !! d.run_at, () => setFirstRunTimedOut( true ) );
-					return false;
-				}
 				if ( data && data.results ) {
 					setAudit( data );
+					refreshJobsHealth();
+					return true;
 				}
-				return true;
+				return failed();
 			} )
-			.catch( () => {
-				setFirstRunTimedOut( true );
-				return false;
-			} )
+			.catch( failed )
 			.finally( () => setRunningNow( false ) );
+	};
+
+	// After the queue was processed on demand: pick up whatever it produced.
+	const afterJobsRan = () => {
+		Promise.all( [
+			apiFetch( { path: '/blazeaid/v1/audit' } ).catch( () => null ),
+			apiFetch( { path: '/blazeaid/v1/scores/summary' } ).catch( () => null ),
+			apiFetch( { path: '/blazeaid/v1/visibility' } ).catch( () => null ),
+			fetchJobsHealth(),
+		] ).then( ( [ a, sc, v, h ] ) => {
+			if ( a && a.run_at ) {
+				setAudit( a );
+			}
+			if ( sc ) {
+				setStoreScore( sc );
+			}
+			if ( v ) {
+				setVisibility( v );
+			}
+			if ( h ) {
+				setJobsHealth( h );
+			}
+		} );
 	};
 
 	// Grant consent, then run an audit so the outside-in probe has a result to show.
@@ -644,8 +720,10 @@ export default function Dashboard() {
 				</div>
 			) }
 
+			<JobsHealthNotice health={ jobsHealth } audit={ audit } onRunNow={ afterJobsRan } onRunAudit={ runAuditNow } />
+
 			{ ! audit && (
-				<FirstRunCard timedOut={ firstRunTimedOut } running={ runningNow } onRunNow={ runAuditNow } />
+				<FirstRunCard slow={ firstRunSlow } running={ runningNow } error={ runNowError } onRunNow={ runAuditNow } />
 			) }
 
 			{ probeState && <ProbeProgressCard done={ probeState === 'done' } /> }

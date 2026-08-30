@@ -4,7 +4,7 @@ Tags: ai seo, chatgpt, ai crawlers, ai visibility, woocommerce
 Requires at least: 6.4
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.1.1
+Stable tag: 1.1.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -148,6 +148,13 @@ All data is stored locally in your WordPress database. Optional cloud checks sen
 
 == Changelog ==
 
+= 1.1.2 =
+* Dashboard keeps checking for the first audit, shows when it is still queued, and can run it immediately
+* Background jobs can be run on demand from the Dashboard and Products pages when the site's queue is behind (WP-Cron only runs on visits on many hosts); a failed background audit is reported with its error
+* An audit check that crashes is reported as a failed row instead of aborting the whole audit
+* Site verification works on sites whose security plugin rejects unauthenticated REST requests (WordPress rest_authentication_errors)
+* Admin pages now load on WordPress 6.4 and 6.5
+
 = 1.1.1 =
 * Core Web Vitals replaces the PageSpeed check in the store audit: mobile field data (LCP, INP, CLS, TTFB at the 75th percentile over the last 28 days) for your store's origin from Google's Chrome UX Report, fetched through api.blazecommerce.io when cloud checks are on; the PageSpeed Insights proxy is no longer called
 * Plugin row on plugins.php now links to the Dashboard, AI Visibility, the plugin page, Docs & FAQ and Support
@@ -209,6 +216,9 @@ This plugin can connect to Blaze Commerce cloud services. These connections are 
 All other features — attribution, scoring, schema, feed generation, llms.txt, the remaining audit checks — run entirely on your server. If cloud checks are off, no request leaves your site.
 
 == Upgrade Notice ==
+
+= 1.1.2 =
+The Dashboard keeps checking for the first audit and can run it immediately; background jobs can be run on demand when the site's queue is behind. Site verification works on sites whose security plugin rejects unauthenticated REST requests. Admin pages load on WordPress 6.4 and 6.5.
 
 = 1.1.1 =
 The Site Speed audit row is now Core Web Vitals: mobile field data from Google's Chrome UX Report via api.blazecommerce.io (store URL and version numbers sent, cloud checks only). The PageSpeed proxy is no longer called. AI Visibility covers the trailing 30 days.

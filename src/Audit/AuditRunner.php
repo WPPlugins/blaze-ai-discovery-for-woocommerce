@@ -45,7 +45,7 @@ class AuditRunner {
 		$worst   = 'pass';
 
 		foreach ( $checks as $check ) {
-			$result           = $check->run();
+			$result           = $this->run_check( $check );
 			$result['check']  = $check->name();
 			$results[]        = $result;
 
@@ -64,6 +64,39 @@ class AuditRunner {
 		$this->save( $audit );
 
 		return $audit;
+	}
+
+	/**
+	 * Run one check. A check that throws (a fatal inside a probe, a missing
+	 * WooCommerce function on an old install) becomes a 'fail' row with a
+	 * short message instead of killing the whole audit — and, when the audit
+	 * runs on Action Scheduler, instead of a failed action nobody sees.
+	 *
+	 * @return array{status: string, message: string}
+	 */
+	private function run_check( CheckInterface $check ): array {
+		try {
+			$result = $check->run();
+		} catch ( \Throwable $e ) {
+			return [
+				'status'  => 'fail',
+				'message' => sprintf(
+					/* translators: 1: error class, 2: error message */
+					__( 'This check could not run: %1$s — %2$s', 'blaze-ai-discovery-for-woocommerce' ),
+					( new \ReflectionClass( $e ) )->getShortName(),
+					function_exists( 'mb_substr' ) ? mb_substr( $e->getMessage(), 0, 200 ) : substr( $e->getMessage(), 0, 200 )
+				),
+			];
+		}
+
+		if ( ! is_array( $result ) || ! isset( $result['status'] ) ) {
+			return [
+				'status'  => 'fail',
+				'message' => __( 'This check returned no result.', 'blaze-ai-discovery-for-woocommerce' ),
+			];
+		}
+
+		return $result;
 	}
 
 	/**

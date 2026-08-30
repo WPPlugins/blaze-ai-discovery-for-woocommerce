@@ -14,6 +14,12 @@ use BlazeAiDiscovery\ModuleInterface;
 
 class AdminModule implements ModuleInterface {
 
+	/** Core handle build/index.js depends on; WordPress registers it from 6.6. */
+	public const JSX_RUNTIME_HANDLE = 'react-jsx-runtime';
+
+	/** Version of the bundled react/jsx-runtime (build/react-jsx-runtime.js). */
+	public const JSX_RUNTIME_VERSION = '18.3.1';
+
 	private Container $container;
 
 	public function __construct( Container $container ) {
@@ -120,6 +126,8 @@ class AdminModule implements ModuleInterface {
 			return;
 		}
 
+		$this->register_jsx_runtime();
+
 		$asset_file = BLAZEAID_PATH . 'build/index.asset.php';
 
 		if ( file_exists( $asset_file ) ) {
@@ -168,5 +176,38 @@ class AdminModule implements ModuleInterface {
 				'disclosureUrl' => esc_url_raw( \BlazeAiDiscovery\Onboarding\Onboarding::disclosure_url() ),
 			]
 		);
+	}
+
+	/**
+	 * build/index.js lists the `react-jsx-runtime` core handle as a
+	 * dependency (the JSX transform @wordpress/scripts uses), and WordPress
+	 * only registers that handle from 6.6. On 6.4 and 6.5 a script with a
+	 * missing dependency is silently never printed, so the admin pages came
+	 * up blank. Register a bundled copy of react/jsx-runtime under the same
+	 * handle — and the same global, window.ReactJSXRuntime — when core has
+	 * not; on 6.6+ core's own handle is left alone.
+	 *
+	 * @return bool True when this plugin registered the handle.
+	 */
+	public function register_jsx_runtime(): bool {
+		if ( wp_script_is( self::JSX_RUNTIME_HANDLE, 'registered' ) ) {
+			return false;
+		}
+
+		$asset_file = BLAZEAID_PATH . 'build/react-jsx-runtime.asset.php';
+		$asset      = file_exists( $asset_file ) ? require $asset_file : [];
+		if ( ! is_array( $asset ) ) {
+			$asset = [];
+		}
+
+		wp_register_script(
+			self::JSX_RUNTIME_HANDLE,
+			BLAZEAID_URL . 'build/react-jsx-runtime.js',
+			! empty( $asset['dependencies'] ) && is_array( $asset['dependencies'] ) ? $asset['dependencies'] : [ 'react' ],
+			! empty( $asset['version'] ) && is_string( $asset['version'] ) ? $asset['version'] : self::JSX_RUNTIME_VERSION,
+			true
+		);
+
+		return true;
 	}
 }
