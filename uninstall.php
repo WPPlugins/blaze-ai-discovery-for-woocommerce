@@ -38,6 +38,10 @@ $blazeaid_options = [
 	'blazeaid_llms_txt_description',
 	'blazeaid_site_token',
 	'blazeaid_visibility_last_run',
+	'blazeaid_onboarding',
+	'blazeaid_installed_at',
+	'blazeaid_scoring_bootstrapped',
+	'blazeaid_needs_first_scoring',
 ];
 
 foreach ( $blazeaid_options as $blazeaid_option ) {

@@ -1,53 +1,60 @@
 === Blaze AI Discovery for WooCommerce ===
 Contributors: blazecommerce
-Tags: ai, seo, schema, woocommerce, chatgpt
+Tags: ai seo, chatgpt, ai crawlers, ai visibility, woocommerce
 Requires at least: 6.4
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.1.0
+Stable tag: 1.1.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-Make your WooCommerce store visible to AI shopping agents like ChatGPT, Google AI Mode, Perplexity, and Copilot.
+AI visibility for WooCommerce: check AI crawler access, score products for ChatGPT, build a Shopping feed, see when ChatGPT and AI Overviews cite you.
 
 == Description ==
 
-AI shopping is growing. ChatGPT, Google AI Mode, Microsoft Copilot, and Perplexity are recommending and selling products inside conversations. Stores that are optimised for AI discovery get found. Stores that aren't, don't.
+AI shopping is growing. ChatGPT, Google AI Overviews and AI Mode, Microsoft Copilot and Perplexity now recommend and sell products inside conversations. Stores whose pages AI crawlers can read, and whose product data is complete, tend to get found. Stores that block the crawlers or leave product data thin tend not to.
 
-**Blaze AI Discovery for WooCommerce** helps independent store owners stay visible in the age of AI commerce — without giving up the control and ownership that made them choose WooCommerce in the first place.
+People call this work "ChatGPT SEO", AI visibility, or AEO/GEO (answer engine or generative engine optimization). Whatever the label, **Blaze AI Discovery for WooCommerce** does the practical parts inside WordPress: it checks that AI crawlers can reach your store, scores your product data, generates the ChatGPT Shopping feed and reports when ChatGPT or Google AI mention you — without giving up the control and ownership that made you choose WooCommerce in the first place. No plugin can promise that an assistant will recommend your store; this one shows you what the assistants can actually see and what to fix.
 
 = What it does =
 
-**Track AI Traffic You Didn't Know You Had**
-Most AI-referred visits hide in your analytics as "Direct" traffic. Our tracking detects visits from ChatGPT, Perplexity, Google AI Mode, Copilot, Claude, and Gemini using referrer headers, UTM parameters, and URL text fragments — then traces them all the way through to orders and revenue.
+**AI crawler access**
+Finds out whether GPTBot, OAI-SearchBot, ChatGPT-User, ClaudeBot, Claude-SearchBot, PerplexityBot, Google-Extended and bingbot can reach your store. Each crawler gets a verdict from your robots.txt, your server's own bot log and, with cloud checks on, a fetch from outside your network — because a CDN or firewall can turn a crawler away while everything looks fine from inside. When a shopping assistant is blocked the dashboard says so and links to the fix for the layer doing the blocking (Cloudflare, Wordfence, Sucuri, Kinsta or robots.txt).
 
-**Score Every Product for AI Readiness**
-Each product gets a 0–100 score based on 10 criteria that AI agents use to decide whether to recommend it: title quality, description depth, images, brand, category, attributes, price, identifiers (SKU/GTIN), reviews, and shipping/returns policies. Actionable recommendations tell you exactly what to fix.
+**AI visibility — ChatGPT citations and Google AI Overviews**
+A monthly report of how often ChatGPT and Google AI answers mentioned your store over the trailing 30 days, which of your pages they cited, and which other domains were named instead. Runs in the background with cloud checks on; it is the closest thing to a rank report that exists for AI answers, and it tells you whether the rest of the work is showing up.
 
-**Enhance Schema.org Markup Automatically**
-Augments your existing schema (works alongside Yoast SEO, Rank Math, or standalone) with the additional Product properties that AI agents look for: brand, multiple images, GTIN, dimensions, color, material, itemCondition, shipping details, and return policies.
+**ChatGPT Shopping feed**
+Generates a product feed in OpenAI's current CSV specification, validates every product against the required fields and walks you through the submission steps at chatgpt.com/merchants.
 
-**Generate a ChatGPT Merchant Feed**
-Creates a product feed file compatible with OpenAI's merchant specification. Validates every product against requirements and walks you through the submission process at chatgpt.com/merchants.
+**AI readiness score**
+Each product gets a 0–100 score on 10 criteria that assistants use when deciding whether to surface it: title quality, description depth, images, brand, category, attributes, price, identifiers (SKU/GTIN), reviews, and shipping/returns policies. Recommendations tell you what to fix on each product.
 
-**Serve an llms.txt File**
-Automatically generates and serves an llms.txt file at your site root, helping AI crawlers understand your store's structure, categories, and key pages.
+**AI traffic attribution**
+Most AI-referred visits hide in your analytics as "Direct" traffic. The tracker detects visits from ChatGPT, Perplexity, Google AI Mode, Copilot, Claude and Gemini using referrer headers, UTM parameters and URL text fragments, then follows them through to WooCommerce orders and revenue.
 
-**Audit Your Store's AI Readiness**
-Eleven-point diagnostic checks everything that affects AI discoverability: SSL, REST API, existing schema, product data quality, site speed, robots.txt AI crawler rules, AI crawler access, Google for WooCommerce status, and more.
+**Schema**
+Adds the Product properties assistants look for to your existing Schema.org markup — brand, multiple images, GTIN, dimensions, colour, material, itemCondition — working alongside Yoast SEO or Rank Math rather than duplicating them.
+
+**llms.txt**
+Serves an llms.txt file at your site root listing your store, categories and key pages. Some tools read it, so it is generated for you; for a store it is low priority next to crawler access and structured data, and the plugin treats it that way.
+
+**Store audit, including Core Web Vitals**
+Eleven diagnostic checks covering what affects AI discoverability: WooCommerce version, SSL, REST API, existing schema, product data quality, robots.txt rules for AI crawlers, crawler access, Google for WooCommerce status, existing feed plugins, llms.txt and — with cloud checks on — mobile Core Web Vitals measured from real Chrome users.
 
 = Key Features =
 
+* AI crawler access check — per-crawler verdicts from robots.txt, your bot log and an outside-in probe, with a fix link for your CDN/firewall
+* AI Visibility — how often ChatGPT and Google AI mention your store, which pages they cite and who gets named instead (refreshed monthly, covering the trailing 30 days)
+* ChatGPT Shopping feed generator with validation against the current OpenAI spec
+* Per-product AI readiness scoring with fix recommendations
 * AI traffic attribution dashboard with platform breakdown and revenue tracking
-* Per-product AI readiness scoring with actionable fix recommendations
+* Order attribution — traces AI-referred visits through to WooCommerce orders
 * Enhanced Schema.org/JSON-LD that augments Yoast SEO or Rank Math (never duplicates)
-* ChatGPT merchant product feed generator with validation
 * Google Merchant Center data quality audit
 * Automatic llms.txt generation
 * Store readiness audit with 11 diagnostic checks
-* AI crawler access check — finds out whether ChatGPT, Claude, Perplexity and other AI crawlers can actually reach your store, from your server and from outside your network, and links you to the fix for your CDN/firewall
-* AI Visibility — see how often ChatGPT and Google AI mention your store, which pages they cite and who gets named instead (monthly, previous calendar month)
-* Order attribution — traces AI-referred visits through to WooCommerce orders
+* Core Web Vitals — mobile field data (LCP, INP, CLS, TTFB) from real Chrome users
 * Zero-config — starts tracking the moment you activate
 * Works on cached sites (Kinsta, WP Engine, SiteGround, Cloudways, shared hosting)
 * Optional cloud checks — off by default, one click to enable
@@ -66,6 +73,38 @@ Unlike server-side-only tracking that fails on cached pages, our tracker uses th
 No configuration required. AI traffic tracking begins on activation. Product scoring and store audit run automatically.
 
 == Frequently Asked Questions ==
+
+= Can ChatGPT see my WooCommerce store? =
+
+Only if its crawlers can fetch your pages. ChatGPT uses OAI-SearchBot to index sites for its search answers, ChatGPT-User to fetch a page on demand when someone asks about it, and GPTBot for training — and any of them can be turned away by robots.txt, a firewall or a CDN without you noticing. The plugin's AI crawler access check (AI Discovery → Store Audit) tests each crawler from your server and, with cloud checks on, from outside your network, then shows a per-crawler verdict with a link to the fix.
+
+= Why isn't my store showing up in ChatGPT or Google AI Overviews? =
+
+Usually one of three things: the AI crawlers cannot reach the store, the product pages do not give the assistant enough facts (brand, identifiers, price, availability, shipping and returns) to recommend a product with confidence, or the store is simply not mentioned anywhere the assistant reads. The plugin addresses the first two directly, with the crawler access check and the per-product AI readiness score, and the AI Visibility page shows how often ChatGPT and Google AI mention you over the trailing 30 days, which pages they cite and which competitors get named instead. No plugin can make an assistant recommend you; it can make sure the reason is not something on your side.
+
+= What are GPTBot, OAI-SearchBot, ChatGPT-User, ClaudeBot, PerplexityBot and Google-Extended — should I allow them? =
+
+They fall into two groups. Training crawlers (GPTBot, ClaudeBot, Google-Extended) collect pages to train models; blocking them is a legitimate choice and does not by itself hide you from shoppers. Retrieval crawlers (OAI-SearchBot, ChatGPT-User, Claude-SearchBot, PerplexityBot, bingbot) are what the assistants use to find and cite your pages when a user asks — ChatGPT-User is the on-demand fetcher that visits a page the moment someone asks about it — so if those are blocked, the store cannot be recommended. Google-Extended is a robots.txt-only token rather than a user agent that visits your site, so it is judged from robots.txt alone. The plugin lists every crawler with its class and verdict, and the audit row passes when every retrieval crawler can get in.
+
+= Does Cloudflare block AI crawlers? =
+
+Often, yes. Since mid-2025 Cloudflare has blocked known AI training crawlers by default on newly created zones, and Super Bot Fight Mode or a managed challenge can stop the retrieval crawlers as well; some of these crawlers are on Cloudflare's verified-bot list and some are not, so what gets through depends on your settings. Because the block happens at the edge, a check from your own server passes while the crawler is turned away. With cloud checks on, the plugin fetches your pages from outside with each crawler's user agent, reports which layer is blocking (Cloudflare, Wordfence, Sucuri, Kinsta or robots.txt) and links to the fix for that layer.
+
+= Do I need an llms.txt file? =
+
+Probably not, and it is not where the gains are. llms.txt is a proposed convention — a plain-text summary of your site served at /llms.txt listing your store name, description, categories and key pages — that some tools read but the major assistants have not committed to; asked directly, ChatGPT itself calls it low priority for ecommerce and puts crawlable pages, structured data and clear product facts ahead of it. The plugin generates and serves one anyway because it costs nothing, but spend your time on the crawler access check and the product readiness scores first.
+
+= Is this AEO / GEO / "ChatGPT SEO"? =
+
+Yes, in the sense that it does the practical, measurable parts of answer engine or generative engine optimization for a WooCommerce store: making sure AI crawlers can reach you, making product data complete and machine-readable (schema, feed, identifiers, policies), and measuring whether ChatGPT and Google AI mention you. It does not write content, build links, submit your store to assistants or promise placement, and it does not replace conventional SEO — Google's AI Overviews are built on Google's index, so the ordinary SEO work still matters.
+
+= How does this relate to ChatGPT Shopping and agentic commerce? =
+
+ChatGPT Shopping shows products inside ChatGPT answers and, for approved merchants, lets shoppers buy without leaving the chat. The plugin generates a product feed in OpenAI's current CSV spec, validates every product against it and scores each product's readiness so you know what to fix first. Joining the merchant programme, uploading the feed and enabling instant checkout happen with OpenAI (chatgpt.com/merchants), not inside the plugin, and agent-driven purchasing is still early — the plugin prepares the data, it does not enrol you.
+
+= What are good Core Web Vitals? =
+
+Google's thresholds, measured at the 75th percentile of real visits: Largest Contentful Paint (LCP) 2.5 s or under, Interaction to Next Paint (INP) 200 ms or under, and Cumulative Layout Shift (CLS) 0.1 or under are "good"; above 4 s, 500 ms and 0.25 respectively is "poor", with "needs improvement" in between. Time to First Byte (TTFB, good under 800 ms) is shown for context and does not decide the pass. With cloud checks on, the audit shows mobile field data — what real Chrome users experienced on your store over the last 28 days, from Google's Chrome UX Report — rather than a lab test. "Not enough data" means Google has not yet collected enough real-user samples for your origin; the numbers appear once the store gets steady Chrome traffic.
 
 = Does this slow down my site? =
 
@@ -86,10 +125,6 @@ Yes. When a visitor arrives from an AI platform, the plugin sets a first-party c
 = Why does the dashboard say "your actual AI traffic may be higher"? =
 
 Industry benchmarks show approximately 70% of AI-referred traffic arrives without identifiable headers (especially from mobile apps). We detect what we can via referrer headers, UTM parameters, and text fragments, but some AI traffic is fundamentally undetectable with current technology. We believe in being transparent about this.
-
-= What is llms.txt? =
-
-llms.txt is an emerging standard (similar to robots.txt) that helps AI crawlers understand your website. It lists your store name, description, product categories, and key pages in a structured text format served at /llms.txt.
 
 = Can you push the feed to OpenAI for me? =
 
@@ -113,8 +148,16 @@ All data is stored locally in your WordPress database. Optional cloud checks sen
 
 == Changelog ==
 
+= 1.1.1 =
+* Core Web Vitals replaces the PageSpeed check in the store audit: mobile field data (LCP, INP, CLS, TTFB at the 75th percentile over the last 28 days) for your store's origin from Google's Chrome UX Report, fetched through api.blazecommerce.io when cloud checks are on; the PageSpeed Insights proxy is no longer called
+* Plugin row on plugins.php now links to the Dashboard, AI Visibility, the plugin page, Docs & FAQ and Support
+* AI Visibility wording corrected: the report covers the trailing 30 days, not the previous calendar month
+* Site verification hardened: stores whose firewall blocks the direct verification request are now verified through fallback routes, and a failed verification says why
+* Activation now opens the AI Discovery dashboard, starts the first audit and offers cloud checks once; a one-time reminder after the first audit; and scores your products in the background
+* Dashboard: clearer cards, tracking-since date, no misleading zeros; menu reordered
+
 = 1.1.0 =
-* New "AI Visibility" page (AI Discovery → AI Visibility) — monthly report of how often ChatGPT and Google AI mention your store, which of your pages they cite and which domains get named instead (previous calendar month); fetched in the background from api.blazecommerce.io (DataForSEO LLM Mentions data) when cloud checks are on, never on page load
+* New "AI Visibility" page (AI Discovery → AI Visibility) — monthly report of how often ChatGPT and Google AI mention your store, which of your pages they cite and which domains get named instead (the trailing 30 days); fetched in the background from api.blazecommerce.io (DataForSEO LLM Mentions data) when cloud checks are on, never on page load
 * New "AI Crawler Access" audit row — per-crawler verdicts (GPTBot, OAI-SearchBot, ChatGPT-User, ClaudeBot, Claude-SearchBot, PerplexityBot, Google-Extended, bingbot) from robots.txt, your server's bot log and, with cloud checks on, an outside-in probe; dashboard alert when an AI shopping assistant is blocked; "How to fix this" links per blocking layer (Cloudflare, Wordfence, Sucuri, Kinsta, robots.txt)
 * Site verification endpoint `/wp-json/blazeaid/v1/ping` (plugin id, version and a random site token only) so the cloud service can confirm the plugin is installed before probing
 * Security hardening: ALTCHA bypass restricted to the exact tracking route; tracking beacon signed with an HMAC day bucket; per-visitor write throttles and daily write caps; attribution cookie whitelist with the Secure flag; hidden and password-protected products excluded from the ChatGPT feed
@@ -149,23 +192,26 @@ All data is stored locally in your WordPress database. Optional cloud checks sen
 
 This plugin can connect to Blaze Commerce cloud services. These connections are **off by default** and only run after you click "Enable cloud checks" in the plugin (WP admin → AI Discovery → Store Audit). You can turn them off again at any time from the same screen.
 
-**Blaze Commerce cloud services** (`*.blz.au` and `api.blazecommerce.io`), operated by Blaze Commerce ([https://blazecommerce.io](https://blazecommerce.io), [privacy policy](https://blazecommerce.io/privacy-policy/))
-
-* PageSpeed check — Sends your store's public homepage URL to `https://pagespeed.blz.au/webhook/ps`, which calls Google PageSpeed Insights ([terms](https://developers.google.com/terms), [privacy](https://policies.google.com/privacy)) and returns Lighthouse scores. Runs when the store audit runs.
-* Data sent: your store's public homepage URL only. No customer, order, product or user data.
-* Data retained: the proxy stores nothing. The returned score is saved in your own WordPress database as part of the audit results.
+**Blaze Commerce cloud services** (`api.blazecommerce.io`), operated by Blaze Commerce ([https://blazecommerce.io](https://blazecommerce.io), [privacy policy](https://blazecommerce.io/privacy-policy/))
 
 * Crawler access check — Sends your store's public URL, one public product URL and the plugin/WordPress/WooCommerce/PHP version numbers to `https://api.blazecommerce.io/v1/crawler-access`, which fetches those public pages with AI crawler user-agents and returns what each crawler saw. Fetches are made through Evomi's proxy network ([terms](https://evomi.com/legal/terms-of-service), [privacy](https://evomi.com/legal/privacy-policy)) so the store is tested from residential and datacenter IP addresses. Before the first probe the service makes a single inbound request to `https://<store>/wp-json/blazeaid/v1/ping` to confirm the plugin is installed; that endpoint returns only the plugin id, version and a random site token (no personal data). Runs when the store audit runs and only after you enable cloud checks.
 * Data sent: your store's public URL, one public product URL, and version numbers. No customer, order or user data.
 * Data retained: call metadata (site URL, timestamp, response codes) is retained for service operation and abuse prevention; no customer or order data is ever sent. The per-crawler result is saved in your own WordPress database as part of the audit results.
 
-* AI Visibility report — Once a month (on the 2nd at 03:00 UTC, in the background via Action Scheduler) and when you click "Refresh" on the AI Visibility page, sends your store's registrable domain, store country, site locale, up to five product category names and the plugin/WordPress/WooCommerce/PHP version numbers to `https://api.blazecommerce.io/v1/visibility`. The service looks up how often ChatGPT and Google AI mentioned your domain in the previous calendar month, which of your pages they cited and which other domains were named, using DataForSEO's LLM Mentions data ([terms](https://dataforseo.com/terms-of-service), [privacy](https://dataforseo.com/privacy-policy)), and returns a report that the plugin renders on the AI Visibility page. The same inbound `ping` verification described above is made before the first request. Never runs while a page loads, and only after you enable cloud checks.
+* Core Web Vitals check — Sends your store's public URL and the plugin/WordPress/WooCommerce/PHP version numbers to `https://api.blazecommerce.io/v1/cwv`, which looks up the mobile Core Web Vitals (LCP, INP, CLS and TTFB at the 75th percentile over the last 28 days) that real Chrome users recorded for your store's origin in the Google Chrome UX Report API ([terms](https://developers.google.com/terms), [privacy](https://policies.google.com/privacy)) and returns them. No page of your store is loaded or tested by the service. The same inbound `ping` verification described above is made before the first request. Runs when the store audit runs and only after you enable cloud checks.
+* Data sent: your store's public URL and version numbers. No customer, order, product or user data.
+* Data retained: call metadata (site URL, timestamp, response codes) is retained for service operation and abuse prevention, and the returned metrics are cached by the service for 24 hours; no customer or order data is ever sent. The metrics are saved in your own WordPress database as part of the audit results.
+
+* AI Visibility report — Once a month (on the 2nd at 03:00 UTC, in the background via Action Scheduler) and when you click "Refresh" on the AI Visibility page, sends your store's registrable domain, store country, site locale, up to five product category names and the plugin/WordPress/WooCommerce/PHP version numbers to `https://api.blazecommerce.io/v1/visibility`. The service looks up how often ChatGPT and Google AI mentioned your domain over the trailing 30 days, which of your pages they cited and which other domains were named, using DataForSEO's LLM Mentions data ([terms](https://dataforseo.com/terms-of-service), [privacy](https://dataforseo.com/privacy-policy)), and returns a report that the plugin renders on the AI Visibility page. The same inbound `ping` verification described above is made before the first request. Never runs while a page loads, and only after you enable cloud checks.
 * Data sent: your store's registrable domain, country, locale, up to five product category names, and version numbers. No customer, order or user data.
-* Data retained: call metadata (site URL, timestamp, response codes) is retained for service operation and abuse prevention, and the monthly report is cached by the service per domain and calendar month; no customer or order data is ever sent. The returned report is saved in your own WordPress database and removed when cloud checks are turned off or the plugin is uninstalled.
+* Data retained: call metadata (site URL, timestamp, response codes) is retained for service operation and abuse prevention, and the report is cached by the service per domain for the month it was generated in; no customer or order data is ever sent. The returned report is saved in your own WordPress database and removed when cloud checks are turned off or the plugin is uninstalled.
 
 All other features — attribution, scoring, schema, feed generation, llms.txt, the remaining audit checks — run entirely on your server. If cloud checks are off, no request leaves your site.
 
 == Upgrade Notice ==
+
+= 1.1.1 =
+The Site Speed audit row is now Core Web Vitals: mobile field data from Google's Chrome UX Report via api.blazecommerce.io (store URL and version numbers sent, cloud checks only). The PageSpeed proxy is no longer called. AI Visibility covers the trailing 30 days.
 
 = 1.1.0 =
 New AI Visibility page (AI Discovery → AI Visibility): with cloud checks on, a monthly report of ChatGPT and Google AI mentions of your store (your domain, country, locale and up to five category names are sent to api.blazecommerce.io). Cloud checks now also test AI crawler access from outside your network (store URL + one product URL sent to api.blazecommerce.io). Retention cleanup now runs: attribution data older than the retention period (90 days by default) is deleted after upgrade.

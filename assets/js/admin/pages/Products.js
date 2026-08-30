@@ -1,6 +1,6 @@
 import { useState, useEffect } from '@wordpress/element';
 import { Card, CardHeader, CardBody, Button, Spinner } from '@wordpress/components';
-import { __ } from '@wordpress/i18n';
+import { __, sprintf } from '@wordpress/i18n';
 import apiFetch from '@wordpress/api-fetch';
 
 const severityStyle = ( severity ) => {
@@ -133,6 +133,10 @@ export default function Products() {
 			setSummary( s );
 			setProducts( p );
 			setProgress( pr );
+			if ( pr?.status === 'running' ) {
+				// A background run (activation, catch-up) is in flight: poll it like a click-started one.
+				setScoring( true );
+			}
 			setLoading( false );
 		} ).catch( () => setLoading( false ) );
 	};
@@ -202,9 +206,16 @@ export default function Products() {
 							{ summary?.average ?? 0 }
 						</div>
 						<div>
-							<p style={ { fontSize: 18, margin: 0 } }>{ __( 'Store AI Readiness Score', 'blaze-ai-discovery-for-woocommerce' ) }</p>
+							<p style={ { fontSize: 18, margin: 0 } }>{ __( 'Product AI Readiness Score', 'blaze-ai-discovery-for-woocommerce' ) }</p>
 							<p style={ { color: '#757575', margin: 0 } }>
-								{ summary?.scored_products ?? 0 } / { summary?.total_products ?? 0 } { __( 'products scored', 'blaze-ai-discovery-for-woocommerce' ) }
+								{ progress?.status === 'running'
+									? sprintf(
+										/* translators: 1: products scored so far, 2: total products */
+										__( 'Scoring your products… %1$d / %2$d', 'blaze-ai-discovery-for-woocommerce' ),
+										progress.scored ?? 0,
+										progress.total ?? 0
+									)
+									: `${ summary?.scored_products ?? 0 } / ${ summary?.total_products ?? 0 } ${ __( 'products scored', 'blaze-ai-discovery-for-woocommerce' ) }` }
 							</p>
 						</div>
 					</div>

@@ -34,6 +34,10 @@ class AuditModule implements ModuleInterface {
 
 		// Schedule audit on activation (non-blocking).
 		add_action( 'admin_init', [ $this, 'maybe_schedule_activation_audit' ] );
+
+		// Cloud checks turned on: re-run the audit so the outside-in probe
+		// and Core Web Vitals rows have a result without a manual re-run.
+		add_action( 'blazeaid_consent_granted', [ $this, 'enqueue_audit' ] );
 	}
 
 	public function boot(): void {}
@@ -48,10 +52,27 @@ class AuditModule implements ModuleInterface {
 
 		delete_option( 'blazeaid_needs_activation_audit' );
 
-		// Schedule to run in the background, not on this page load.
-		if ( function_exists( 'as_enqueue_async_action' ) ) {
+		// Schedule to run in the background, not on this page load. Activation
+		// may already have queued it (Onboarding::schedule_first_audit).
+		$this->enqueue_audit();
+	}
+
+	/**
+	 * Queue a background audit unless one is already pending. Never runs
+	 * the audit on this request.
+	 *
+	 * @return bool False when Action Scheduler is unavailable (nothing queued).
+	 */
+	public function enqueue_audit(): bool {
+		if ( ! function_exists( 'as_enqueue_async_action' ) || ! function_exists( 'as_has_scheduled_action' ) ) {
+			return false;
+		}
+
+		if ( ! as_has_scheduled_action( self::AUDIT_HOOK, null, self::AUDIT_GROUP ) ) {
 			as_enqueue_async_action( self::AUDIT_HOOK, [], self::AUDIT_GROUP );
 		}
+
+		return true;
 	}
 
 	/**

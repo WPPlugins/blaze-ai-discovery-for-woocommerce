@@ -3,7 +3,7 @@
  * Plugin Name: Blaze AI Discovery for WooCommerce
  * Plugin URI:  https://blazecommerce.io/blaze-ai-discovery/
  * Description: Make your WooCommerce store visible to AI shopping agents. Tracks AI-referred traffic, scores product AI-readiness, enhances Schema.org markup, and generates ChatGPT merchant feeds.
- * Version:     1.1.0
+ * Version:     1.1.1
  * Author:      Blaze Commerce
  * Author URI:  https://blazecommerce.io
  * License:     GPL-2.0-or-later
@@ -21,7 +21,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'BLAZEAID_VERSION', '1.1.0' );
+define( 'BLAZEAID_VERSION', '1.1.1' );
 define( 'BLAZEAID_FILE', __FILE__ );
 define( 'BLAZEAID_PATH', plugin_dir_path( __FILE__ ) );
 define( 'BLAZEAID_URL', plugin_dir_url( __FILE__ ) );
@@ -100,8 +100,27 @@ function blazeaid_activate(): void {
 		update_option( 'blazeaid_visitor_salt', wp_generate_password( 64, true, true ) );
 	}
 
-	// Flag to run activation audit on next admin load.
-	update_option( 'blazeaid_needs_activation_audit', true );
+	// Record when tracking started (kept across re-activations; removed on uninstall).
+	\BlazeAiDiscovery\Onboarding\Onboarding::ensure_installed_at();
+
+	// Queue the first audit now (falls back to the admin_init flag without Action Scheduler).
+	\BlazeAiDiscovery\Onboarding\Onboarding::schedule_first_audit();
+
+	// Score the catalog in the background so the Products page has numbers without a click.
+	\BlazeAiDiscovery\Onboarding\Onboarding::schedule_first_scoring();
+
+	// Open the dashboard on the next admin load: single activation only,
+	// never from the network admin, a bulk activation or WP-CLI.
+	$blazeaid_request = [];
+	if ( isset( $_REQUEST['activate-multi'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only guard, no state change.
+		$blazeaid_request['activate-multi'] = true;
+	}
+	if ( isset( $_REQUEST['action'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only guard, no state change.
+		$blazeaid_request['action'] = sanitize_key( wp_unslash( $_REQUEST['action'] ) ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+	}
+	if ( \BlazeAiDiscovery\Onboarding\Onboarding::should_redirect( $blazeaid_request, is_network_admin(), defined( 'WP_CLI' ) && WP_CLI ) ) {
+		\BlazeAiDiscovery\Onboarding\Onboarding::arm_redirect();
+	}
 
 	flush_rewrite_rules();
 }

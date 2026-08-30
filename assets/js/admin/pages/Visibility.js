@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from '@wordpress/element';
 import { Card, CardBody, Button, Spinner } from '@wordpress/components';
 import { __, sprintf } from '@wordpress/i18n';
 import apiFetch from '@wordpress/api-fetch';
+import CloudConsentCard from '../components/CloudConsentCard';
 import PayloadRenderer, { PayloadNotices } from '../components/PayloadRenderer';
 
 // GET /blazeaid/v1/visibility → { consent, payload, state }
@@ -15,40 +16,9 @@ import PayloadRenderer, { PayloadNotices } from '../components/PayloadRenderer';
 const POLL_INTERVAL_MS = 5000;
 const POLL_TIMEOUT_MS = 120000;
 
-// Previous calendar month (UTC) — what the service reports on. Used while
-// the payload (which carries the authoritative period label) is not yet cached.
-const previousMonthLabel = () => {
-	const now = new Date();
-	const first = new Date( Date.UTC( now.getUTCFullYear(), now.getUTCMonth() - 1, 1 ) );
-	try {
-		return first.toLocaleDateString( undefined, { month: 'long', year: 'numeric', timeZone: 'UTC' } );
-	} catch ( e ) {
-		return first.toISOString().slice( 0, 7 );
-	}
-};
 
 // Mirrors the "Cloud checks" card on the audit page; the copy names what
 // this page sends (see VisibilityClient::request_body()).
-function ConsentCard( { granted, onToggle, busy } ) {
-	return (
-		<Card style={ { marginBottom: 16 } } id="blazeaid-cloud-consent">
-			<CardBody style={ { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 16, flexWrap: 'wrap' } }>
-				<div style={ { minWidth: 0, flex: 1 } }>
-					<strong>{ __( 'Cloud checks', 'blaze-ai-discovery-for-woocommerce' ) }</strong>
-					<p style={ { margin: '4px 0 0', color: '#555', fontSize: 13 } }>
-						{ granted
-							? __( 'On — your store domain, country, language and top product categories are sent to Blaze Commerce once a month to look up how often AI assistants mention your store. Nothing else leaves your site.', 'blaze-ai-discovery-for-woocommerce' )
-							: __( 'Off — AI Visibility needs your store domain, country, language and top product categories to be sent to Blaze Commerce once a month to look up how often AI assistants mention your store. Nothing else leaves your site.', 'blaze-ai-discovery-for-woocommerce' ) }
-					</p>
-				</div>
-				<Button variant={ granted ? 'secondary' : 'primary' } onClick={ () => onToggle( ! granted ) } disabled={ busy }>
-					{ granted ? __( 'Turn off', 'blaze-ai-discovery-for-woocommerce' ) : __( 'Enable cloud checks', 'blaze-ai-discovery-for-woocommerce' ) }
-				</Button>
-			</CardBody>
-		</Card>
-	);
-}
-
 export default function Visibility() {
 	const [ loading, setLoading ] = useState( true );
 	const [ state, setState ] = useState( null );
@@ -210,7 +180,9 @@ export default function Visibility() {
 		);
 	}
 
-	const periodLabel = payload?.period?.label || previousMonthLabel();
+	// The payload carries the authoritative period label (e.g. '30 days to 28 Aug 2026');
+	// before it is cached, describe the window generically.
+	const periodLabel = payload?.period?.label || __( 'last 30 days', 'blaze-ai-discovery-for-woocommerce' );
 	const sections = Array.isArray( payload?.sections ) ? payload.sections : [];
 	const hasSections = sections.length > 0;
 	const showEmpty = state === 'empty' || ( state === 'ready' && ! hasSections );
@@ -232,8 +204,8 @@ export default function Visibility() {
 
 			<p style={ { color: '#757575', marginBottom: 16 } }>
 				{ sprintf(
-					/* translators: %s: month and year, e.g. July 2026 */
-					__( 'How often AI assistants (ChatGPT, Google AI) mentioned your store in %s, and who gets named instead.', 'blaze-ai-discovery-for-woocommerce' ),
+					/* translators: %s: reporting window, e.g. "30 days to 28 Aug 2026" or "last 30 days" */
+					__( 'How often AI assistants (ChatGPT, Google AI) mentioned your store over the %s, and who gets named instead.', 'blaze-ai-discovery-for-woocommerce' ),
 					periodLabel
 				) }
 			</p>
@@ -243,7 +215,7 @@ export default function Visibility() {
 			) }
 
 			{ state === 'consent_off' && (
-				<ConsentCard granted={ false } onToggle={ setCloud } busy={ refreshing } />
+				<CloudConsentCard consent={ { granted: false, decided: true } } onToggle={ setCloud } busy={ refreshing } style={ { marginTop: 16 } } />
 			) }
 
 			{ stillPending && (
@@ -252,8 +224,8 @@ export default function Visibility() {
 						<Spinner />
 						<p style={ { margin: 0, color: '#555' } }>
 							{ sprintf(
-								/* translators: %s: month and year, e.g. July 2026 */
-								__( 'Fetching AI visibility data for %s — this runs in the background and usually takes under a minute.', 'blaze-ai-discovery-for-woocommerce' ),
+								/* translators: %s: reporting window, e.g. "last 30 days" */
+								__( 'Fetching AI visibility data for the %s — this runs in the background and usually takes under a minute.', 'blaze-ai-discovery-for-woocommerce' ),
 								periodLabel
 							) }
 						</p>
@@ -275,7 +247,7 @@ export default function Visibility() {
 									? __( 'No AI visibility data is available for this period yet.', 'blaze-ai-discovery-for-woocommerce' )
 									: __( 'AI visibility data has not been fetched yet. Background scheduling is unavailable on this site, so use Refresh to fetch it now.', 'blaze-ai-discovery-for-woocommerce' ) }
 								{ ' ' }
-								{ __( 'Data for the previous calendar month refreshes automatically on the 2nd.', 'blaze-ai-discovery-for-woocommerce' ) }
+								{ __( 'Figures cover the 30 days before each refresh; the report refreshes automatically on the 2nd of every month.', 'blaze-ai-discovery-for-woocommerce' ) }
 							</p>
 						</CardBody>
 					</Card>
@@ -284,12 +256,12 @@ export default function Visibility() {
 
 			{ state === 'ready' && hasSections && (
 				<p style={ { color: '#757575', fontSize: 13 } }>
-					{ __( 'Data for the previous calendar month refreshes automatically on the 2nd.', 'blaze-ai-discovery-for-woocommerce' ) }
+					{ __( 'Figures cover the 30 days before each refresh; the report refreshes automatically on the 2nd of every month.', 'blaze-ai-discovery-for-woocommerce' ) }
 				</p>
 			) }
 
 			{ consent && state !== 'consent_off' && (
-				<ConsentCard granted={ true } onToggle={ setCloud } busy={ refreshing } />
+				<CloudConsentCard consent={ { granted: true, decided: true } } onToggle={ setCloud } busy={ refreshing } style={ { marginTop: 16 } } />
 			) }
 		</div>
 	);

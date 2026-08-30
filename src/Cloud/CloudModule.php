@@ -62,9 +62,10 @@ class CloudModule implements ModuleInterface {
 			<p><strong><?php esc_html_e( 'Blaze AI Discovery: enable cloud checks?', 'blaze-ai-discovery-for-woocommerce' ); ?></strong></p>
 			<p>
 				<?php
-				esc_html_e( "Cloud checks send your store's public URL (and one public product URL) to Blaze Commerce for the Google PageSpeed Insights check and the AI crawler access probe; no customer, order or user data is sent, and all other features run locally.", 'blaze-ai-discovery-for-woocommerce' );
+				esc_html_e( 'Free, no account, no API key. Runs on our infrastructure. Sends your store URL, one product URL and a few category names (publicly available information) to api.blazecommerce.io — never customer or order data. One toggle to turn off.', 'blaze-ai-discovery-for-woocommerce' );
 				?>
-				<a href="https://blazecommerce.io/privacy" target="_blank" rel="noopener noreferrer"><?php esc_html_e( 'Privacy policy', 'blaze-ai-discovery-for-woocommerce' ); ?></a>
+				<a href="<?php echo esc_url( \BlazeAiDiscovery\Onboarding\Onboarding::PRIVACY_URL ); ?>" target="_blank" rel="noopener noreferrer"><?php esc_html_e( 'Privacy policy', 'blaze-ai-discovery-for-woocommerce' ); ?></a>
+				<a href="<?php echo esc_url( \BlazeAiDiscovery\Onboarding\Onboarding::disclosure_url() ); ?>" target="_blank" rel="noopener noreferrer"><?php esc_html_e( 'Full disclosure', 'blaze-ai-discovery-for-woocommerce' ); ?></a>
 			</p>
 			<form method="post" action="<?php echo esc_url( $action_url ); ?>" style="display:flex;gap:8px;margin:8px 0">
 				<input type="hidden" name="action" value="<?php echo esc_attr( self::ACTION ); ?>">

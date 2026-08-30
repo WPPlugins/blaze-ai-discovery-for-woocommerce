@@ -2,6 +2,7 @@ import { useState, useEffect } from '@wordpress/element';
 import { Card, CardHeader, CardBody, Button, Spinner } from '@wordpress/components';
 import { __, sprintf } from '@wordpress/i18n';
 import apiFetch from '@wordpress/api-fetch';
+import CloudConsentCard from '../components/CloudConsentCard';
 
 const statusIcon = ( status ) => {
 	switch ( status ) {
@@ -162,6 +163,61 @@ function CrawlerAccessDetails( { check, consentGranted } ) {
 	);
 }
 
+const ratingColors = ( rating ) => {
+	if ( rating === 'good' ) {
+		return { color: '#155724', bg: '#d4edda', border: '#8fd19e' };
+	}
+	if ( rating === 'poor' ) {
+		return { color: '#721c24', bg: '#f8d7da', border: '#f1aeb5' };
+	}
+	return { color: '#856404', bg: '#fff3cd', border: '#ffe08a' };
+};
+
+const ratingLabel = ( rating ) => {
+	switch ( rating ) {
+		case 'good': return __( 'good', 'blaze-ai-discovery-for-woocommerce' );
+		case 'poor': return __( 'poor', 'blaze-ai-discovery-for-woocommerce' );
+		default: return __( 'needs improvement', 'blaze-ai-discovery-for-woocommerce' );
+	}
+};
+
+// One chip per Core Web Vitals metric (p75 of real Chrome users on mobile).
+function CoreWebVitalsChips( { cwv } ) {
+	const metrics = Object.values( cwv?.metrics || {} ).filter( ( m ) => m && m.label );
+	if ( ! metrics.length ) {
+		return null;
+	}
+	return (
+		<div style={ { display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 8 } }>
+			{ metrics.map( ( m ) => {
+				const colors = ratingColors( m.rating );
+				return (
+					<span
+						key={ m.label }
+						title={ `${ m.label }: ${ ratingLabel( m.rating ) }` }
+						style={ {
+							display: 'inline-flex',
+							alignItems: 'center',
+							gap: 4,
+							padding: '2px 8px',
+							borderRadius: 12,
+							fontSize: 12,
+							lineHeight: '18px',
+							color: colors.color,
+							background: colors.bg,
+							border: `1px solid ${ colors.border }`,
+							cursor: 'default',
+						} }
+					>
+						<strong>{ m.label }</strong>
+						{ m.display }
+					</span>
+				);
+			} ) }
+		</div>
+	);
+}
+
 export default function Audit() {
 	const [ audit, setAudit ] = useState( null );
 	const [ loading, setLoading ] = useState( true );
@@ -245,23 +301,7 @@ export default function Audit() {
 	const results = audit?.results || [];
 	const overall = audit?.overall_status || 'unknown';
 
-	const consentCard = consent ? (
-		<Card style={ { marginBottom: 16 } } id="blazeaid-cloud-consent">
-			<CardBody style={ { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 16 } }>
-				<div>
-					<strong>{ __( 'Cloud checks', 'blaze-ai-discovery-for-woocommerce' ) }</strong>
-					<p style={ { margin: '4px 0 0', color: '#555', fontSize: 13 } }>
-						{ consent.granted
-							? __( 'On — your store URL (and one public product URL) is sent to Blaze Commerce for the PageSpeed check and the AI crawler access probe. Nothing else leaves your site.', 'blaze-ai-discovery-for-woocommerce' )
-							: __( 'Off — the PageSpeed check and the AI crawler access probe need your store URL (and one public product URL) to be sent to Blaze Commerce. Nothing else leaves your site.', 'blaze-ai-discovery-for-woocommerce' ) }
-					</p>
-				</div>
-				<Button variant={ consent.granted ? 'secondary' : 'primary' } onClick={ () => setCloud( ! consent.granted ) }>
-					{ consent.granted ? __( 'Turn off', 'blaze-ai-discovery-for-woocommerce' ) : __( 'Enable cloud checks', 'blaze-ai-discovery-for-woocommerce' ) }
-				</Button>
-			</CardBody>
-		</Card>
-	) : null;
+	const consentCard = <CloudConsentCard consent={ consent } onToggle={ setCloud } busy={ running } style={ { marginTop: 16 } } />;
 
 	return (
 		<div style={ { maxWidth: 900, margin: '20px auto' } }>
@@ -278,14 +318,17 @@ export default function Audit() {
 				</p>
 			) }
 
-			{ running && (
-				<p style={ { color: '#757575', marginBottom: 16 } }>
-					{ __( 'Running… this can take up to a minute while the store is checked from outside your network.', 'blaze-ai-discovery-for-woocommerce' ) }
-				</p>
-			) }
-
-			{ runNotice && (
-				<p style={ { color: '#856404', marginBottom: 16 } }>{ runNotice }</p>
+			{ ( running || runNotice ) && (
+				<div style={ { display: 'grid', gap: 12, marginBottom: 16 } }>
+					{ running && (
+						<p style={ { color: '#757575', margin: 0 } }>
+							{ __( 'Running… this can take up to a minute while the store is checked from outside your network.', 'blaze-ai-discovery-for-woocommerce' ) }
+						</p>
+					) }
+					{ runNotice && (
+						<p style={ { color: '#856404', margin: 0 } }>{ runNotice }</p>
+					) }
+				</div>
 			) }
 
 			{ ! consent?.granted && consentCard }
@@ -353,6 +396,7 @@ export default function Audit() {
 											{ Array.isArray( check.crawlers ) && (
 												<CrawlerAccessDetails check={ check } consentGranted={ !! consent?.granted } />
 											) }
+											{ check.cwv && <CoreWebVitalsChips cwv={ check.cwv } /> }
 										</div>
 									</div>
 								);

@@ -71,15 +71,6 @@ class AdminModule implements ModuleInterface {
 
 		add_submenu_page(
 			'blazeaid',
-			__( 'Products', 'blaze-ai-discovery-for-woocommerce' ),
-			__( 'Products', 'blaze-ai-discovery-for-woocommerce' ),
-			'manage_woocommerce',
-			'blazeaid-products',
-			[ $this, 'render_dashboard' ]
-		);
-
-		add_submenu_page(
-			'blazeaid',
 			__( 'Store Audit', 'blaze-ai-discovery-for-woocommerce' ),
 			__( 'Store Audit', 'blaze-ai-discovery-for-woocommerce' ),
 			'manage_woocommerce',
@@ -93,6 +84,15 @@ class AdminModule implements ModuleInterface {
 			__( 'AI Visibility', 'blaze-ai-discovery-for-woocommerce' ),
 			'manage_woocommerce',
 			'blazeaid-visibility',
+			[ $this, 'render_dashboard' ]
+		);
+
+		add_submenu_page(
+			'blazeaid',
+			__( 'Products', 'blaze-ai-discovery-for-woocommerce' ),
+			__( 'Products', 'blaze-ai-discovery-for-woocommerce' ),
+			'manage_woocommerce',
+			'blazeaid-products',
 			[ $this, 'render_dashboard' ]
 		);
 
@@ -156,11 +156,16 @@ class AdminModule implements ModuleInterface {
 			'blazeaid-admin',
 			'blazeaid',
 			[
-				'restUrl'     => esc_url_raw( rest_url( 'blazeaid/v1' ) ),
-				'nonce'       => wp_create_nonce( 'wp_rest' ),
-				'version'     => BLAZEAID_VERSION,
-				'currentPage' => $page,
-				'currency'    => get_woocommerce_currency(),
+				'restUrl'       => esc_url_raw( rest_url( 'blazeaid/v1' ) ),
+				'nonce'         => wp_create_nonce( 'wp_rest' ),
+				'version'       => BLAZEAID_VERSION,
+				'currentPage'   => $page,
+				'currency'      => get_woocommerce_currency(),
+				'consent'       => \BlazeAiDiscovery\Cloud\Consent::state(),
+				'onboarding'    => \BlazeAiDiscovery\Onboarding\Onboarding::state(),
+				'installedAt'   => \BlazeAiDiscovery\Onboarding\Onboarding::installed_at(),
+				'privacyUrl'    => \BlazeAiDiscovery\Onboarding\Onboarding::PRIVACY_URL,
+				'disclosureUrl' => esc_url_raw( \BlazeAiDiscovery\Onboarding\Onboarding::disclosure_url() ),
 			]
 		);
 	}

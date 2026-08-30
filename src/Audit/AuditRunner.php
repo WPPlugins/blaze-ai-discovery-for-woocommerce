@@ -26,7 +26,7 @@ class AuditRunner {
 			new Checks\RestApiAccessible(),
 			new Checks\ExistingSchema(),
 			new Checks\ProductDataCompleteness(),
-			new Checks\SiteSpeed(),
+			new Checks\CoreWebVitals(),
 			new Checks\GoogleForWoo(),
 			new Checks\RobotsTxt(),
 			new Checks\LlmsTxtExists(),

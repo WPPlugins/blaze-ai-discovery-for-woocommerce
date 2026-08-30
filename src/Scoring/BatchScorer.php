@@ -14,9 +14,10 @@ defined( 'ABSPATH' ) || exit;
 
 class BatchScorer {
 
-	private const HOOK            = 'blazeaid_batch_score';
+	public const HOOK             = 'blazeaid_batch_score';
+	public const GROUP            = 'blazeaid';
 	private const HEALTHCHECK     = 'blazeaid_batch_score_healthcheck';
-	private const PROGRESS_KEY    = 'blazeaid_scoring_progress';
+	public const PROGRESS_KEY     = 'blazeaid_scoring_progress';
 	private const CHUNK_SIZE      = 50;
 	private const DELAY_SECONDS   = 5;
 	private const TIME_LIMIT      = 20; // seconds.

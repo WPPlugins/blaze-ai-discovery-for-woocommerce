@@ -181,6 +181,24 @@ function TextBlock( { block } ) {
 	);
 }
 
+// Group consecutive `stat` blocks so they render side by side; every other block stands alone.
+export function groupBlocks( blocks ) {
+	const groups = [];
+	( Array.isArray( blocks ) ? blocks : [] ).forEach( ( block ) => {
+		const last = groups[ groups.length - 1 ];
+		if ( block && block.type === 'stat' ) {
+			if ( last && last.kind === 'stats' ) {
+				last.items.push( block );
+			} else {
+				groups.push( { kind: 'stats', items: [ block ] } );
+			}
+			return;
+		}
+		groups.push( { kind: 'block', block } );
+	} );
+	return groups;
+}
+
 export function PayloadBlock( { block } ) {
 	if ( ! block || typeof block !== 'object' ) {
 		return null;
@@ -204,7 +222,7 @@ export function PayloadNotices( { notices } ) {
 		return null;
 	}
 	return (
-		<div style={ { marginBottom: 16 } }>
+		<div style={ { display: 'grid', gap: 12, marginBottom: 16 } }>
 			{ list.map( ( notice, i ) => (
 				<Notice key={ i } status={ noticeStatus( notice.level ) } isDismissible={ false }>
 					{ notice.text }
@@ -242,9 +260,20 @@ export default function PayloadRenderer( { payload } ) {
 						</CardHeader>
 						<CardBody>
 							{ blocks.length ? (
-								blocks.map( ( block, b ) => (
-									<div key={ b } style={ { marginBottom: b < blocks.length - 1 ? 16 : 0 } }>
-										<PayloadBlock block={ block } />
+								groupBlocks( blocks ).map( ( group, g, all ) => (
+									<div key={ g } style={ { marginBottom: g < all.length - 1 ? 16 : 0 } }>
+										{ group.kind === 'stats' ? (
+											// Consecutive stat blocks share one row (e.g. mentions + AI search volume).
+											<div style={ { display: 'flex', flexWrap: 'wrap', gap: '16px 48px' } }>
+												{ group.items.map( ( block, i ) => (
+													<div key={ i } style={ { minWidth: 160 } }>
+														<PayloadBlock block={ block } />
+													</div>
+												) ) }
+											</div>
+										) : (
+											<PayloadBlock block={ group.block } />
+										) }
 									</div>
 								) )
 							) : (

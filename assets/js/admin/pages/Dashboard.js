@@ -1,12 +1,27 @@
-import { useState, useEffect } from '@wordpress/element';
-import { Card, CardHeader, CardBody, Spinner, SelectControl, Button } from '@wordpress/components';
-import { __, sprintf } from '@wordpress/i18n';
+import { useState, useEffect, useRef } from '@wordpress/element';
+import { Card, CardHeader, CardBody, Spinner, SelectControl, Button, Notice } from '@wordpress/components';
+import { __, _n, sprintf } from '@wordpress/i18n';
 import apiFetch from '@wordpress/api-fetch';
-import { StatDelta } from '../components/PayloadRenderer';
+import CloudChecksModal from '../components/CloudChecksModal';
+import CloudConsentCard from '../components/CloudConsentCard';
+
+// First-run polling: GET /audit every 5 s for up to 3 min.
+const AUDIT_POLL_MS = 5000;
+const AUDIT_POLL_LIMIT_MS = 180000;
+
+const pluginVersion = () => window.blazeaid?.version || '';
+
+const issueCount = ( audit ) =>
+	( audit?.results || [] ).filter( ( r ) => r.status === 'fail' || r.status === 'warning' ).length;
+
+const recordOnboarding = ( event ) =>
+	apiFetch( { path: '/blazeaid/v1/onboarding', method: 'POST', data: { event } } );
 
 // The crawler-access audit row, if the latest audit has one.
 const crawlerAccessResult = ( audit ) =>
 	( audit?.results || [] ).find( ( r ) => Array.isArray( r.crawlers ) ) || null;
+
+const probeRan = ( audit ) => crawlerAccessResult( audit )?.probe?.ran === true;
 
 const blockedRetrievalCrawlers = ( result ) =>
 	( result?.crawlers || [] ).filter(
@@ -69,56 +84,256 @@ function CrawlerBlockedAlert( { result } ) {
 	);
 }
 
+function FirstRunCard( { timedOut, running, onRunNow } ) {
+	return (
+		<Card style={ { marginBottom: 16 } }>
+			<CardBody style={ { display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap' } }>
+				{ ! timedOut && <Spinner style={ { margin: 0 } } /> }
+				<div style={ { minWidth: 0, flex: 1 } }>
+					<p style={ { margin: 0, fontWeight: 600, fontSize: 15 } }>
+						{ timedOut
+							? __( 'Your first store audit has not finished yet.', 'blaze-ai-discovery-for-woocommerce' )
+							: __( 'Your first store audit is running — results in about a minute.', 'blaze-ai-discovery-for-woocommerce' ) }
+					</p>
+					{ timedOut && (
+						<p style={ { margin: '4px 0 0', color: '#555', fontSize: 13 } }>
+							{ __( 'Background tasks may be paused on this site. Run it now instead.', 'blaze-ai-discovery-for-woocommerce' ) }
+						</p>
+					) }
+				</div>
+				{ timedOut && (
+					<Button variant="primary" onClick={ onRunNow } isBusy={ running } disabled={ running }>
+						{ __( 'Run audit now', 'blaze-ai-discovery-for-woocommerce' ) }
+					</Button>
+				) }
+			</CardBody>
+		</Card>
+	);
+}
+
+function ProbeProgressCard( { done } ) {
+	return (
+		<Card style={ { marginBottom: 16, borderLeft: done ? '4px solid #00a32a' : '4px solid #2271b1' } }>
+			<CardBody style={ { display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap' } }>
+				{ ! done && <Spinner style={ { margin: 0 } } /> }
+				<div style={ { minWidth: 0, flex: 1 } }>
+					<p style={ { margin: 0, fontWeight: 600, fontSize: 15 } }>
+						{ done
+							? __( 'Cloud checks are on — your store was checked from outside your network.', 'blaze-ai-discovery-for-woocommerce' )
+							: __( 'Checking your store from outside your network…', 'blaze-ai-discovery-for-woocommerce' ) }
+					</p>
+				</div>
+				<a href="admin.php?page=blazeaid-audit">{ __( 'See crawler results', 'blaze-ai-discovery-for-woocommerce' ) }</a>
+			</CardBody>
+		</Card>
+	);
+}
+
 // The first stat block of the `mentions` section of a ready visibility payload.
 const mentionsStat = ( visibility ) => {
 	if ( ! visibility || visibility.state !== 'ready' ) {
 		return null;
 	}
-	const section = ( visibility.payload?.sections || [] ).find( ( s ) => s.id === 'mentions' );
-	return ( section?.blocks || [] ).find( ( b ) => b.type === 'stat' ) || null;
+	const section = ( visibility.payload?.sections || [] ).find( ( s ) => s && s.id === 'mentions' );
+	return ( section?.blocks || [] ).find( ( b ) => b && b.type === 'stat' ) || null;
 };
 
-function VisibilityCard( { visibility } ) {
+// The service sends a "No AI mentions of <domain> were recorded …" notice
+// (and zero-valued stats) when it found nothing; the plugin's own error
+// payloads carry a `code`. Neither is a real zero.
+// Display names for the platform keys the tracker records.
+const PLATFORM_LABELS = {
+	chatgpt: 'ChatGPT',
+	openai: 'ChatGPT',
+	perplexity: 'Perplexity',
+	copilot: 'Microsoft Copilot',
+	bing: 'Microsoft Copilot',
+	gemini: 'Google Gemini',
+	google_ai: 'Google AI Mode',
+	claude: 'Claude',
+	grok: 'Grok',
+	mistral: 'Mistral',
+	meta: 'Meta AI',
+};
+const platformLabel = ( key ) => PLATFORM_LABELS[ String( key ).toLowerCase() ] || String( key ).replace( /_/g, ' ' ).replace( /\b\w/g, ( c ) => c.toUpperCase() );
+
+const NO_DATA_RE = /^no ai mentions/i;
+const hasNoDataNotice = ( visibility ) =>
+	( visibility?.payload?.notices || [] ).some(
+		( n ) => n && ( n.code || NO_DATA_RE.test( typeof n.text === 'string' ? n.text : '' ) )
+	);
+
+const mentionsCount = ( visibility ) => {
 	const stat = mentionsStat( visibility );
+	if ( ! stat || typeof stat.value !== 'number' || ! Number.isFinite( stat.value ) || hasNoDataNotice( visibility ) ) {
+		return null;
+	}
+	return stat.value;
+};
+
+// The install date localised by AdminModule (UTC MySQL datetime), or null
+// until it has been recorded.
+const installedAtDate = () => {
+	const raw = window.blazeaid?.installedAt;
+	if ( typeof raw !== 'string' || ! raw ) {
+		return null;
+	}
+	const date = new Date( raw.replace( ' ', 'T' ) + 'Z' );
+	return Number.isNaN( date.getTime() ) ? null : date;
+};
+
+const formatDate = ( date, withYear ) =>
+	new Intl.DateTimeFormat( undefined, { day: 'numeric', month: 'short', ...( withYear ? { year: 'numeric' } : {} ) } ).format( date );
+
+const daysSince = ( date ) => Math.max( 0, Math.floor( ( Date.now() - date.getTime() ) / 86400000 ) );
+
+function Bubble( { bg, color, fontSize, children } ) {
+	return (
+		<div style={ {
+			fontSize,
+			fontWeight: 'bold',
+			width: 56,
+			height: 56,
+			borderRadius: '50%',
+			display: 'flex',
+			alignItems: 'center',
+			justifyContent: 'center',
+			background: bg,
+			color,
+			flexShrink: 0,
+		} }>
+			{ children }
+		</div>
+	);
+}
+
+function SummaryCard( { icon, title, body, href, linkLabel } ) {
 	return (
 		<Card>
 			<CardBody style={ { padding: 20, display: 'flex', alignItems: 'center', gap: 16 } }>
-				<div style={ {
-					fontSize: 22,
-					fontWeight: 'bold',
-					width: 56,
-					height: 56,
-					borderRadius: '50%',
-					display: 'flex',
-					alignItems: 'center',
-					justifyContent: 'center',
-					background: stat ? '#e7f0fa' : '#f0f0f0',
-					color: stat ? '#2271b1' : '#757575',
-					flexShrink: 0,
-				} }>
-					{ stat ? new Intl.NumberFormat().format( stat.value ?? 0 ) : '?' }
-				</div>
+				{ icon }
 				<div style={ { minWidth: 0 } }>
-					<p style={ { margin: 0, fontWeight: 600 } }>
-						{ __( 'AI mentions last month', 'blaze-ai-discovery-for-woocommerce' ) }
+					<p style={ { margin: 0, fontWeight: 600 } }>{ title }</p>
+					<p style={ { margin: '4px 0 0', color: '#757575', fontSize: 13 } }>{ body }</p>
+					<p style={ { margin: '4px 0 0', fontSize: 13 } }>
+						<a href={ href }>{ linkLabel }</a>
 					</p>
-					{ stat ? (
-						<>
-							<StatDelta delta={ stat.delta } deltaLabel={ stat.delta_label } />
-							<p style={ { margin: '4px 0 0', color: '#757575', fontSize: 13 } }>
-								<a href="admin.php?page=blazeaid-visibility">{ __( 'View details', 'blaze-ai-discovery-for-woocommerce' ) }</a>
-							</p>
-						</>
-					) : (
-						<p style={ { margin: '4px 0 0', color: '#757575', fontSize: 13 } }>
-							<a href="admin.php?page=blazeaid-visibility">
-								{ __( 'See how often AI assistants mention your store', 'blaze-ai-discovery-for-woocommerce' ) }
-							</a>
-						</p>
-					) }
 				</div>
 			</CardBody>
 		</Card>
+	);
+}
+
+function AuditCard( { audit } ) {
+	const results = Array.isArray( audit?.results ) ? audit.results : null;
+	let icon;
+	let body;
+	if ( results ) {
+		const fails = results.filter( ( c ) => c && c.status === 'fail' ).length;
+		const warnings = results.filter( ( c ) => c && c.status === 'warning' ).length;
+		const issues = fails + warnings;
+		const bg = fails > 0 ? '#f8d7da' : warnings > 0 ? '#fff3cd' : '#d4edda';
+		const color = fails > 0 ? '#721c24' : warnings > 0 ? '#856404' : '#155724';
+		icon = <Bubble bg={ bg } color={ color } fontSize={ 24 }>{ fails > 0 ? '✗' : warnings > 0 ? '⚠' : '✓' }</Bubble>;
+		body = issues > 0
+			? sprintf(
+				/* translators: 1: number of failed or warning audit rows, 2: total number of audit rows */
+				_n( '%1$d issue across %2$d checks', '%1$d issues across %2$d checks', issues, 'blaze-ai-discovery-for-woocommerce' ),
+				issues,
+				results.length
+			)
+			: sprintf(
+				/* translators: %d: total number of audit rows */
+				__( 'All %d checks passed', 'blaze-ai-discovery-for-woocommerce' ),
+				results.length
+			);
+	} else {
+		icon = <Bubble bg="#f0f0f0" color="#757575" fontSize={ 24 }>?</Bubble>;
+		body = __( 'No audit result yet', 'blaze-ai-discovery-for-woocommerce' );
+	}
+	return (
+		<SummaryCard
+			icon={ icon }
+			title={ __( 'Store audit', 'blaze-ai-discovery-for-woocommerce' ) }
+			body={ body }
+			href="admin.php?page=blazeaid-audit"
+			linkLabel={ __( 'Open Store Audit', 'blaze-ai-discovery-for-woocommerce' ) }
+		/>
+	);
+}
+
+function ReadinessCard( { storeScore } ) {
+	const scored = typeof storeScore?.average === 'number' && Number.isFinite( storeScore.average );
+	const average = scored ? storeScore.average : 0;
+	let bg = '#f0f0f0';
+	let color = '#757575';
+	if ( scored ) {
+		bg = average >= 70 ? '#d4edda' : average >= 40 ? '#fff3cd' : '#f8d7da';
+		color = average >= 70 ? '#155724' : average >= 40 ? '#856404' : '#721c24';
+	}
+	return (
+		<SummaryCard
+			icon={ <Bubble bg={ bg } color={ color } fontSize={ 32 }>{ scored ? Math.round( average ) : '—' }</Bubble> }
+			title={ __( 'Product AI readiness', 'blaze-ai-discovery-for-woocommerce' ) }
+			body={ storeScore
+				? sprintf(
+					/* translators: 1: number of scored products, 2: total number of products */
+					__( '%1$s / %2$s products scored', 'blaze-ai-discovery-for-woocommerce' ),
+					storeScore.scored_products ?? 0,
+					storeScore.total_products ?? 0
+				)
+				: __( 'Not yet scored', 'blaze-ai-discovery-for-woocommerce' ) }
+			href="admin.php?page=blazeaid-products"
+			linkLabel={ __( 'See products', 'blaze-ai-discovery-for-woocommerce' ) }
+		/>
+	);
+}
+
+function VisibilityCard( { visibility, consentGranted } ) {
+	const count = mentionsCount( visibility );
+	const hasCount = count !== null;
+	const periodLabel = visibility?.payload?.period?.label;
+	let body;
+	if ( hasCount ) {
+		body = periodLabel
+			? sprintf(
+				/* translators: %s: reporting window from the service, e.g. "30 days to 28 Aug 2026" */
+				__( 'mentions, %s', 'blaze-ai-discovery-for-woocommerce' ),
+				periodLabel
+			)
+			: __( 'mentions', 'blaze-ai-discovery-for-woocommerce' );
+	} else if ( ! consentGranted ) {
+		body = (
+			<a href="#blazeaid-cloud-consent">
+				{ __( 'Turn on cloud checks', 'blaze-ai-discovery-for-woocommerce' ) }
+			</a>
+		);
+	} else if ( visibility?.state === 'pending' ) {
+		body = __( 'fetching your first report…', 'blaze-ai-discovery-for-woocommerce' );
+	} else {
+		body = __( 'no data yet', 'blaze-ai-discovery-for-woocommerce' );
+	}
+	return (
+		<SummaryCard
+			icon={
+				<Bubble bg={ hasCount ? '#e7f0fa' : '#f0f0f0' } color={ hasCount ? '#2271b1' : '#757575' } fontSize={ 22 }>
+					{ hasCount ? new Intl.NumberFormat().format( count ) : '—' }
+				</Bubble>
+			}
+			title={ __( 'AI Visibility', 'blaze-ai-discovery-for-woocommerce' ) }
+			body={ body }
+			href="admin.php?page=blazeaid-visibility"
+			linkLabel={ __( 'Open AI Visibility', 'blaze-ai-discovery-for-woocommerce' ) }
+		/>
+	);
+}
+
+function Metric( { value, label } ) {
+	return (
+		<div>
+			<h2 style={ { fontSize: 36, margin: '0 0 4px' } }>{ value }</h2>
+			<p style={ { color: '#757575', margin: 0, fontSize: 14 } }>{ label }</p>
+		</div>
 	);
 }
 
@@ -131,6 +346,57 @@ export default function Dashboard() {
 	const [ visibility, setVisibility ] = useState( null );
 	const [ days, setDays ] = useState( '30' );
 	const [ loading, setLoading ] = useState( true );
+
+	// Onboarding: consent + state are localised by AdminModule so the modal
+	// decision needs no extra request; both are refreshed from REST responses.
+	const [ consent, setConsent ] = useState( window.blazeaid?.consent || null );
+	const [ onboarding, setOnboarding ] = useState( window.blazeaid?.onboarding || {} );
+	const [ modalOpen, setModalOpen ] = useState( false );
+	const [ modalBusy, setModalBusy ] = useState( false );
+	const [ consentBusy, setConsentBusy ] = useState( false );
+	const [ firstRunTimedOut, setFirstRunTimedOut ] = useState( false );
+	const [ runningNow, setRunningNow ] = useState( false );
+	const [ probeState, setProbeState ] = useState( null ); // null | 'waiting' | 'done'
+	const [ reminderOpen, setReminderOpen ] = useState( false );
+
+	// One live poll at a time; bumping the token cancels the previous one (and all on unmount).
+	const pollToken = useRef( 0 );
+	const firstRunStarted = useRef( false );
+	const modalOffered = useRef( false );
+	const reminderRecorded = useRef( false );
+	const dismissedWithAudit = useRef( false );
+	useEffect( () => () => { pollToken.current += 1; }, [] );
+
+	const pollAudit = ( done, onTimeout ) => {
+		const token = ++pollToken.current;
+		const startedAt = Date.now();
+		const tick = () => {
+			if ( token !== pollToken.current ) {
+				return;
+			}
+			apiFetch( { path: '/blazeaid/v1/audit' } )
+				.catch( () => null )
+				.then( ( data ) => {
+					if ( token !== pollToken.current ) {
+						return;
+					}
+					if ( data && data.run_at ) {
+						setAudit( data );
+						if ( done( data ) ) {
+							return;
+						}
+					}
+					if ( Date.now() - startedAt >= AUDIT_POLL_LIMIT_MS ) {
+						if ( onTimeout ) {
+							onTimeout();
+						}
+						return;
+					}
+					setTimeout( tick, AUDIT_POLL_MS );
+				} );
+		};
+		setTimeout( tick, AUDIT_POLL_MS );
+	};
 
 	useEffect( () => {
 		setLoading( true );
@@ -152,6 +418,163 @@ export default function Dashboard() {
 		} ).catch( () => setLoading( false ) );
 	}, [ days ] );
 
+	// Cloud results arrive in the background: while the visibility report is
+	// pending, or consent is on but the crawler probe has not run yet, poll
+	// until they land (5 s, up to 3 min) instead of waiting for a reload.
+	const cloudPollToken = useRef( 0 );
+	useEffect( () => () => { cloudPollToken.current += 1; }, [] );
+	useEffect( () => {
+		const consentOn = consent ? !! consent.granted : false;
+		const crawlerRow = Array.isArray( audit?.results ) ? audit.results.find( ( c ) => c && c.crawlers ) : null;
+		const probePending = consentOn && crawlerRow && crawlerRow.probe && crawlerRow.probe.ran === false && crawlerRow.probe.notice === 'consent_off';
+		const visibilityPending = visibility?.state === 'pending' || ( consentOn && visibility?.state === 'consent_off' );
+		if ( loading || ( ! probePending && ! visibilityPending ) ) {
+			return;
+		}
+		const token = ++cloudPollToken.current;
+		const startedAt = Date.now();
+		const tick = () => {
+			if ( token !== cloudPollToken.current || Date.now() - startedAt > AUDIT_POLL_LIMIT_MS ) {
+				return;
+			}
+			Promise.all( [
+				visibilityPending ? apiFetch( { path: '/blazeaid/v1/visibility' } ).catch( () => null ) : Promise.resolve( undefined ),
+				probePending ? apiFetch( { path: '/blazeaid/v1/audit' } ).catch( () => null ) : Promise.resolve( undefined ),
+			] ).then( ( [ v, a ] ) => {
+				if ( token !== cloudPollToken.current ) {
+					return;
+				}
+				if ( v !== undefined && v ) {
+					setVisibility( v );
+				}
+				if ( a !== undefined && a ) {
+					setAudit( a );
+				}
+				const stillVisibility = v !== undefined ? ( v && v.state === 'pending' ) : false;
+				const row = a && Array.isArray( a.results ) ? a.results.find( ( c ) => c && c.crawlers ) : null;
+				const stillProbe = a !== undefined ? !! ( row && row.probe && row.probe.ran === false ) : false;
+				if ( stillVisibility || stillProbe ) {
+					setTimeout( tick, AUDIT_POLL_MS );
+				}
+			} );
+		};
+		setTimeout( tick, AUDIT_POLL_MS );
+	}, [ loading, visibility?.state, consent?.granted, audit ] ); // eslint-disable-line react-hooks/exhaustive-deps
+
+	// First run: no audit yet, so the activation audit is still queued. Poll
+	// until one lands; after 3 min offer to run it on the request thread.
+	useEffect( () => {
+		if ( loading || audit || firstRunStarted.current ) {
+			return;
+		}
+		firstRunStarted.current = true;
+		pollAudit( ( d ) => !! d.run_at, () => setFirstRunTimedOut( true ) );
+	}, [ loading, audit ] );
+
+	// The cloud-checks offer: once per plugin version while consent is off.
+	useEffect( () => {
+		if ( loading || ! consent || consent.granted ) {
+			return;
+		}
+		// Offer at most once per page view, even if `loading` flips again
+		// (date-range changes) before the onboarding POST has updated state.
+		if ( ! modalOffered.current && onboarding.modal_shown_version !== pluginVersion() ) {
+			modalOffered.current = true;
+			setModalOpen( true );
+		}
+	}, [ loading ] ); // eslint-disable-line react-hooks/exhaustive-deps
+
+	// One-time reminder once the first audit result exists after "Not now".
+	// Not in the same page view as the dismissal when an audit already existed.
+	useEffect( () => {
+		if ( loading || modalOpen || ! audit || ! consent || consent.granted ) {
+			return;
+		}
+		if ( ! onboarding.dismissed_at || onboarding.reminder_shown || reminderRecorded.current || dismissedWithAudit.current ) {
+			return;
+		}
+		reminderRecorded.current = true;
+		setReminderOpen( true );
+		recordOnboarding( 'reminder_shown' ).then( setOnboarding ).catch( () => {} );
+	}, [ loading, modalOpen, audit, consent, onboarding ] );
+
+	const runAuditNow = () => {
+		setRunningNow( true );
+		setFirstRunTimedOut( false );
+		return apiFetch( { path: '/blazeaid/v1/audit/run', method: 'POST' } )
+			.then( ( data ) => {
+				if ( data && data.queued ) {
+					pollAudit( ( d ) => !! d.run_at, () => setFirstRunTimedOut( true ) );
+					return false;
+				}
+				if ( data && data.results ) {
+					setAudit( data );
+				}
+				return true;
+			} )
+			.catch( () => {
+				setFirstRunTimedOut( true );
+				return false;
+			} )
+			.finally( () => setRunningNow( false ) );
+	};
+
+	// Grant consent, then run an audit so the outside-in probe has a result to show.
+	const grantConsent = () => {
+		setConsentBusy( true );
+		return apiFetch( { path: '/blazeaid/v1/cloud/consent', method: 'POST', data: { granted: true } } )
+			.then( ( s ) => {
+				setConsent( s );
+				setReminderOpen( false );
+				setProbeState( 'waiting' );
+				return apiFetch( { path: '/blazeaid/v1/audit/run', method: 'POST' } ).catch( () => null );
+			} )
+			.then( ( data ) => {
+				if ( data && data.results ) {
+					setAudit( data );
+					setProbeState( 'done' );
+					return;
+				}
+				pollAudit( ( d ) => {
+					if ( probeRan( d ) ) {
+						setProbeState( 'done' );
+						return true;
+					}
+					return false;
+				}, () => setProbeState( 'done' ) );
+			} )
+			.finally( () => setConsentBusy( false ) );
+	};
+
+	const revokeConsent = () => {
+		setConsentBusy( true );
+		return apiFetch( { path: '/blazeaid/v1/cloud/consent', method: 'POST', data: { granted: false } } )
+			.then( ( s ) => {
+				setConsent( s );
+				setProbeState( null );
+			} )
+			.catch( () => {} )
+			.finally( () => setConsentBusy( false ) );
+	};
+
+	const onModalEnable = () => {
+		setModalBusy( true );
+		grantConsent()
+			.then( () => recordOnboarding( 'modal_shown' ) )
+			.then( setOnboarding )
+			.catch( () => {} )
+			.finally( () => {
+				setModalBusy( false );
+				setModalOpen( false );
+			} );
+	};
+
+	const onModalDismiss = () => {
+		dismissedWithAudit.current = !! audit;
+		setModalOpen( false );
+		recordOnboarding( 'dismissed' ).then( setOnboarding ).catch( () => {} );
+	};
+
 	if ( loading ) {
 		return (
 			<div style={ { padding: '40px', textAlign: 'center' } }>
@@ -161,245 +584,137 @@ export default function Dashboard() {
 		);
 	}
 
+	const installedAt = installedAtDate();
+	const dayCount = parseInt( days, 10 ) || 30;
+	const trackedDays = installedAt ? daysSince( installedAt ) : null;
+	const periodLabel = installedAt && dayCount > trackedDays
+		? sprintf(
+			/* translators: 1: number of days in the selected period, 2: install date, e.g. "30 Aug" */
+			__( 'Last %1$d days (tracking since %2$s)', 'blaze-ai-discovery-for-woocommerce' ),
+			dayCount,
+			formatDate( installedAt, false )
+		)
+		: sprintf(
+			/* translators: %d: number of days in the selected period */
+			__( 'Last %d days', 'blaze-ai-discovery-for-woocommerce' ),
+			dayCount
+		);
+	const trackingSince = installedAt
+		? sprintf(
+			/* translators: %s: date tracking started, e.g. "30 Aug 2026" */
+			__( 'Tracking since %s — the plugin cannot see visits from before it was installed.', 'blaze-ai-discovery-for-woocommerce' ),
+			formatDate( installedAt, true )
+		)
+		: __( 'The plugin cannot see visits from before it was installed.', 'blaze-ai-discovery-for-woocommerce' );
+
+	const totalVisits = typeof summary?.total_visits === 'number' ? summary.total_visits : 0;
+	const platforms = Array.isArray( summary?.platforms ) ? summary.platforms.filter( ( p ) => p && p.platform ) : [];
+	const topProducts = Array.isArray( products ) ? products.filter( ( p ) => p && p.product_id ) : [];
+	const breakdownCount = ( platforms.length ? 1 : 0 ) + ( topProducts.length ? 1 : 0 );
+
 	return (
 		<div className="blazeaid-dashboard" style={ { maxWidth: 1200, margin: '20px auto' } }>
-			<div style={ { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 } }>
-				<h1>{ __( 'AI Discovery Dashboard', 'blaze-ai-discovery-for-woocommerce' ) }</h1>
-				<SelectControl
-					value={ days }
-					options={ [
-						{ label: __( 'Last 7 days', 'blaze-ai-discovery-for-woocommerce' ), value: '7' },
-						{ label: __( 'Last 30 days', 'blaze-ai-discovery-for-woocommerce' ), value: '30' },
-						{ label: __( 'Last 90 days', 'blaze-ai-discovery-for-woocommerce' ), value: '90' },
-					] }
-					onChange={ setDays }
-				/>
-			</div>
+			<h1 style={ { marginBottom: 20 } }>{ __( 'AI Discovery Dashboard', 'blaze-ai-discovery-for-woocommerce' ) }</h1>
+
+			{ modalOpen && (
+				<CloudChecksModal onEnable={ onModalEnable } onDismiss={ onModalDismiss } busy={ modalBusy } />
+			) }
+
+			{ reminderOpen && (
+				<div style={ { display: 'grid', gap: 12, marginBottom: 16 } }>
+					<Notice status="info" onRemove={ () => setReminderOpen( false ) } className="blazeaid-onboarding-reminder">
+						<div style={ { display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' } }>
+							<span style={ { flex: 1, minWidth: 0 } }>
+								{ sprintf(
+									/* translators: %d: number of failed or warning audit rows */
+									_n(
+										'Your local audit found %d issue. Turn on cloud checks to test your store from outside your network and see your AI Visibility report.',
+										'Your local audit found %d issues. Turn on cloud checks to test your store from outside your network and see your AI Visibility report.',
+										issueCount( audit ),
+										'blaze-ai-discovery-for-woocommerce'
+									),
+									issueCount( audit )
+								) }
+							</span>
+							<Button variant="primary" onClick={ grantConsent } isBusy={ consentBusy } disabled={ consentBusy }>
+								{ __( 'Turn on cloud checks', 'blaze-ai-discovery-for-woocommerce' ) }
+							</Button>
+						</div>
+					</Notice>
+				</div>
+			) }
+
+			{ ! audit && (
+				<FirstRunCard timedOut={ firstRunTimedOut } running={ runningNow } onRunNow={ runAuditNow } />
+			) }
+
+			{ probeState && <ProbeProgressCard done={ probeState === 'done' } /> }
 
 			<CrawlerBlockedAlert result={ crawlerAccessResult( audit ) } />
 
-			{ /* Summary cards */ }
-			<div style={ { display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 16, marginBottom: 24 } }>
-				<Card>
-					<CardBody style={ { padding: 24 } }>
-						<h2 style={ { fontSize: 36, margin: '0 0 4px' } }>{ summary?.total_visits ?? 0 }</h2>
-						<p style={ { color: '#757575', margin: 0, fontSize: 14 } }>
-							{ __( 'AI-Referred Visits', 'blaze-ai-discovery-for-woocommerce' ) }
-						</p>
-					</CardBody>
-				</Card>
-				<Card>
-					<CardBody style={ { padding: 24 } }>
-						<h2 style={ { fontSize: 36, margin: '0 0 4px' } }>{ summary?.orders?.count ?? 0 }</h2>
-						<p style={ { color: '#757575', margin: 0, fontSize: 14 } }>
-							{ __( 'AI-Attributed Orders', 'blaze-ai-discovery-for-woocommerce' ) }
-						</p>
-					</CardBody>
-				</Card>
-				<Card>
-					<CardBody style={ { padding: 24 } }>
-						<h2 style={ { fontSize: 36, margin: '0 0 4px' } }>
-							{ new Intl.NumberFormat( undefined, { style: 'currency', currency: window.blazeaid?.currency || 'USD' } )
-								.format( summary?.orders?.revenue ?? 0 ) }
-						</h2>
-						<p style={ { color: '#757575', margin: 0, fontSize: 14 } }>
-							{ __( 'AI-Attributed Revenue', 'blaze-ai-discovery-for-woocommerce' ) }
-						</p>
-					</CardBody>
-				</Card>
-			</div>
-
-			{ /* Store health row */ }
+			{ /* Row 1: store audit, product AI readiness, AI Visibility */ }
 			<div style={ { display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 16, marginBottom: 16 } }>
-				{ /* AI Readiness Score */ }
-				<Card>
-					<CardBody style={ { padding: 20, display: 'flex', alignItems: 'center', gap: 16 } }>
-						<div style={ {
-							fontSize: 32,
-							fontWeight: 'bold',
-							width: 56,
-							height: 56,
-							borderRadius: '50%',
-							display: 'flex',
-							alignItems: 'center',
-							justifyContent: 'center',
-							background: ( storeScore?.average ?? 0 ) >= 70 ? '#d4edda' : ( storeScore?.average ?? 0 ) >= 40 ? '#fff3cd' : '#f8d7da',
-							color: ( storeScore?.average ?? 0 ) >= 70 ? '#155724' : ( storeScore?.average ?? 0 ) >= 40 ? '#856404' : '#721c24',
-							flexShrink: 0,
-						} }>
-							{ Math.round( storeScore?.average ?? 0 ) }
-						</div>
-						<div>
-							<p style={ { margin: 0, fontWeight: 600 } }>
-								{ __( 'Store AI Readiness', 'blaze-ai-discovery-for-woocommerce' ) }
-							</p>
-							<p style={ { margin: '4px 0 0', color: '#757575', fontSize: 13 } }>
-								{ storeScore
-									? `${ storeScore.scored_products } / ${ storeScore.total_products } ${ __( 'products scored', 'blaze-ai-discovery-for-woocommerce' ) }`
-									: __( 'Not yet scored', 'blaze-ai-discovery-for-woocommerce' )
-								}
-								{ ' \u2014 ' }
-								<a href="admin.php?page=blazeaid-products">{ __( 'View details', 'blaze-ai-discovery-for-woocommerce' ) }</a>
-							</p>
-						</div>
-					</CardBody>
-				</Card>
-
-				{ /* Audit Summary */ }
-				<Card>
-					<CardBody style={ { padding: 20, display: 'flex', alignItems: 'center', gap: 16 } }>
-						{ audit?.results ? ( () => {
-							const warnings = audit.results.filter( ( c ) => c.status === 'warning' ).length;
-							const fails = audit.results.filter( ( c ) => c.status === 'fail' ).length;
-							const issues = warnings + fails;
-							const iconBg = fails > 0 ? '#f8d7da' : warnings > 0 ? '#fff3cd' : '#d4edda';
-							const iconColor = fails > 0 ? '#721c24' : warnings > 0 ? '#856404' : '#155724';
-							const icon = fails > 0 ? '\u2717' : warnings > 0 ? '\u26A0' : '\u2713';
-							return (
-								<>
-									<div style={ {
-										fontSize: 24,
-										width: 56,
-										height: 56,
-										borderRadius: '50%',
-										display: 'flex',
-										alignItems: 'center',
-										justifyContent: 'center',
-										background: iconBg,
-										color: iconColor,
-										flexShrink: 0,
-									} }>
-										{ icon }
-									</div>
-									<div>
-										<p style={ { margin: 0, fontWeight: 600 } }>
-											{ issues > 0
-												? `${ issues } ${ issues === 1
-													? __( 'issue detected', 'blaze-ai-discovery-for-woocommerce' )
-													: __( 'issues detected', 'blaze-ai-discovery-for-woocommerce' ) }`
-												: __( 'All checks passed', 'blaze-ai-discovery-for-woocommerce' )
-											}
-										</p>
-										<p style={ { margin: '4px 0 0', color: '#757575', fontSize: 13 } }>
-											{ `${ audit.results.length } ${ __( 'readiness checks', 'blaze-ai-discovery-for-woocommerce' ) }` }
-											{ ' \u2014 ' }
-											<a href="admin.php?page=blazeaid-audit">{ __( 'View full report', 'blaze-ai-discovery-for-woocommerce' ) }</a>
-										</p>
-									</div>
-								</>
-							);
-						} )() : (
-							<>
-								<div style={ {
-									fontSize: 24,
-									width: 56,
-									height: 56,
-									borderRadius: '50%',
-									display: 'flex',
-									alignItems: 'center',
-									justifyContent: 'center',
-									background: '#f0f0f0',
-									color: '#757575',
-									flexShrink: 0,
-								} }>?</div>
-								<div>
-									<p style={ { margin: 0, fontWeight: 600 } }>{ __( 'Store Audit', 'blaze-ai-discovery-for-woocommerce' ) }</p>
-									<p style={ { margin: '4px 0 0', color: '#757575', fontSize: 13 } }>
-										<a href="admin.php?page=blazeaid-audit">{ __( 'Run your first audit', 'blaze-ai-discovery-for-woocommerce' ) }</a>
-									</p>
-								</div>
-							</>
-						) }
-					</CardBody>
-				</Card>
-
-				{ /* AI Visibility summary */ }
-				<VisibilityCard visibility={ visibility } />
+				<AuditCard audit={ audit } />
+				<ReadinessCard storeScore={ storeScore } />
+				<VisibilityCard
+					visibility={ visibility }
+					consentGranted={ consent ? !! consent.granted : visibility?.state !== 'consent_off' }
+				/>
 			</div>
 
-			{ /* Platform breakdown */ }
-			<div style={ { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 } }>
-				<Card>
-					<CardHeader>
-						<h3 style={ { margin: 0 } }>{ __( 'Visits by Platform', 'blaze-ai-discovery-for-woocommerce' ) }</h3>
-					</CardHeader>
-					<CardBody>
-						{ summary?.platforms?.length ? (
-							<table style={ { width: '100%', borderCollapse: 'collapse' } }>
-								<thead>
-									<tr>
-										<th style={ { textAlign: 'left', padding: '8px 0', borderBottom: '1px solid #ddd' } }>
-											{ __( 'Platform', 'blaze-ai-discovery-for-woocommerce' ) }
-										</th>
-										<th style={ { textAlign: 'right', padding: '8px 0', borderBottom: '1px solid #ddd' } }>
-											{ __( 'Visits', 'blaze-ai-discovery-for-woocommerce' ) }
-										</th>
-									</tr>
-								</thead>
-								<tbody>
-									{ summary.platforms.map( ( p ) => (
-										<tr key={ p.platform }>
-											<td style={ { padding: '8px 0', textTransform: 'capitalize' } }>
-												{ p.platform.replace( '_', ' ' ) }
-											</td>
-											<td style={ { textAlign: 'right', padding: '8px 0' } }>
-												{ p.count }
-											</td>
-										</tr>
-									) ) }
-								</tbody>
-							</table>
-						) : (
-							<p style={ { color: '#757575' } }>
-								{ __( 'No AI traffic detected yet. Data will appear here as visitors arrive from AI platforms.', 'blaze-ai-discovery-for-woocommerce' ) }
-							</p>
-						) }
-					</CardBody>
-				</Card>
+			{ /* Quiet, persistent cloud-checks ask (same sentence as the modal). */ }
+			{ consent && ! consent.granted && ! modalOpen && (
+				<CloudConsentCard
+					consent={ consent }
+					onToggle={ ( granted ) => ( granted ? grantConsent() : revokeConsent() ) }
+					busy={ consentBusy }
+				/>
+			) }
 
-				<Card>
-					<CardHeader>
-						<h3 style={ { margin: 0 } }>{ __( 'Top Products', 'blaze-ai-discovery-for-woocommerce' ) }</h3>
-					</CardHeader>
-					<CardBody>
-						{ products.length ? (
-							<table style={ { width: '100%', borderCollapse: 'collapse' } }>
-								<thead>
-									<tr>
-										<th style={ { textAlign: 'left', padding: '8px 0', borderBottom: '1px solid #ddd' } }>
-											{ __( 'Product', 'blaze-ai-discovery-for-woocommerce' ) }
-										</th>
-										<th style={ { textAlign: 'right', padding: '8px 0', borderBottom: '1px solid #ddd' } }>
-											{ __( 'AI Visits', 'blaze-ai-discovery-for-woocommerce' ) }
-										</th>
-									</tr>
-								</thead>
-								<tbody>
-									{ products.map( ( p ) => (
-										<tr key={ p.product_id }>
-											<td style={ { padding: '8px 0' } }>
-												<a href={ p.url }>{ p.name }</a>
-											</td>
-											<td style={ { textAlign: 'right', padding: '8px 0' } }>
-												{ p.visit_count }
-											</td>
-										</tr>
-									) ) }
-								</tbody>
-							</table>
-						) : (
-							<p style={ { color: '#757575' } }>
-								{ __( 'No product visits from AI platforms yet.', 'blaze-ai-discovery-for-woocommerce' ) }
-							</p>
-						) }
-					</CardBody>
-				</Card>
-			</div>
-
-			{ /* Transparency note */ }
-			<Card style={ { marginTop: 16 } }>
+			{ /* Row 2: AI traffic */ }
+			<Card style={ { marginBottom: 16 } }>
+				<CardHeader style={ { flexWrap: 'wrap', gap: 12 } }>
+					<div style={ { minWidth: 0, flex: 1 } }>
+						<h3 style={ { margin: 0 } }>{ __( 'AI traffic', 'blaze-ai-discovery-for-woocommerce' ) }</h3>
+						<p style={ { margin: '4px 0 0', color: '#757575', fontSize: 13, fontWeight: 'normal' } }>{ trackingSince }</p>
+					</div>
+					<SelectControl
+						value={ days }
+						options={ [
+							{ label: __( 'Last 7 days', 'blaze-ai-discovery-for-woocommerce' ), value: '7' },
+							{ label: __( 'Last 30 days', 'blaze-ai-discovery-for-woocommerce' ), value: '30' },
+							{ label: __( 'Last 90 days', 'blaze-ai-discovery-for-woocommerce' ), value: '90' },
+						] }
+						onChange={ setDays }
+						__nextHasNoMarginBottom
+					/>
+				</CardHeader>
 				<CardBody>
-					<p style={ { color: '#757575', fontSize: 13, margin: 0 } }>
+					{ totalVisits === 0 ? (
+						<p style={ { color: '#757575', margin: 0 } }>
+							{ __( 'No AI-referred visits recorded yet. Visits from ChatGPT, Perplexity, Copilot, Gemini and Claude will appear here.', 'blaze-ai-discovery-for-woocommerce' ) }
+						</p>
+					) : (
+						<>
+							<p style={ { color: '#757575', margin: '0 0 12px', fontSize: 13 } }>{ periodLabel }</p>
+							<div style={ { display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 16 } }>
+								<Metric
+									value={ new Intl.NumberFormat().format( totalVisits ) }
+									label={ __( 'AI-referred visitors', 'blaze-ai-discovery-for-woocommerce' ) }
+								/>
+								<Metric
+									value={ new Intl.NumberFormat().format( summary?.orders?.count ?? 0 ) }
+									label={ __( 'AI-attributed orders', 'blaze-ai-discovery-for-woocommerce' ) }
+								/>
+								<Metric
+									value={ new Intl.NumberFormat( undefined, { style: 'currency', currency: window.blazeaid?.currency || 'USD' } )
+										.format( summary?.orders?.revenue ?? 0 ) }
+									label={ __( 'AI-attributed revenue', 'blaze-ai-discovery-for-woocommerce' ) }
+								/>
+							</div>
+						</>
+					) }
+					<p style={ { color: '#757575', fontSize: 13, margin: '16px 0 0' } }>
 						{ __(
 							'Industry benchmarks show ~70% of AI traffic arrives without identifiable headers. Your actual AI traffic is likely higher than what we can detect. We track referrer headers, UTM parameters, and URL text fragments to capture as much as possible.',
 							'blaze-ai-discovery-for-woocommerce'
@@ -407,6 +722,79 @@ export default function Dashboard() {
 					</p>
 				</CardBody>
 			</Card>
+
+			{ /* Row 3: breakdowns, only when there is something to break down */ }
+			{ breakdownCount > 0 && (
+				<div style={ { display: 'grid', gridTemplateColumns: breakdownCount === 2 ? '1fr 1fr' : '1fr', gap: 16 } }>
+					{ platforms.length > 0 && (
+						<Card>
+							<CardHeader>
+								<h3 style={ { margin: 0 } }>{ __( 'Visits by platform', 'blaze-ai-discovery-for-woocommerce' ) }</h3>
+							</CardHeader>
+							<CardBody>
+								<table style={ { width: '100%', borderCollapse: 'collapse' } }>
+									<thead>
+										<tr>
+											<th style={ { textAlign: 'left', padding: '8px 0', borderBottom: '1px solid #ddd' } }>
+												{ __( 'Platform', 'blaze-ai-discovery-for-woocommerce' ) }
+											</th>
+											<th style={ { textAlign: 'right', padding: '8px 0', borderBottom: '1px solid #ddd' } }>
+												{ __( 'Visits', 'blaze-ai-discovery-for-woocommerce' ) }
+											</th>
+										</tr>
+									</thead>
+									<tbody>
+										{ platforms.map( ( p ) => (
+											<tr key={ p.platform }>
+												<td style={ { padding: '8px 0', textTransform: 'capitalize' } }>
+													{ platformLabel( p.platform ) }
+												</td>
+												<td style={ { textAlign: 'right', padding: '8px 0' } }>
+													{ p.count }
+												</td>
+											</tr>
+										) ) }
+									</tbody>
+								</table>
+							</CardBody>
+						</Card>
+					) }
+
+					{ topProducts.length > 0 && (
+						<Card>
+							<CardHeader>
+								<h3 style={ { margin: 0 } }>{ __( 'Top products', 'blaze-ai-discovery-for-woocommerce' ) }</h3>
+							</CardHeader>
+							<CardBody>
+								<table style={ { width: '100%', borderCollapse: 'collapse' } }>
+									<thead>
+										<tr>
+											<th style={ { textAlign: 'left', padding: '8px 0', borderBottom: '1px solid #ddd' } }>
+												{ __( 'Product', 'blaze-ai-discovery-for-woocommerce' ) }
+											</th>
+											<th style={ { textAlign: 'right', padding: '8px 0', borderBottom: '1px solid #ddd' } }>
+												{ __( 'AI visits', 'blaze-ai-discovery-for-woocommerce' ) }
+											</th>
+										</tr>
+									</thead>
+									<tbody>
+										{ topProducts.map( ( p ) => (
+											<tr key={ p.product_id }>
+												<td style={ { padding: '8px 0' } }>
+													{ p.url ? <a href={ p.url }>{ p.name }</a> : p.name }
+												</td>
+												<td style={ { textAlign: 'right', padding: '8px 0' } }>
+													{ p.visit_count }
+												</td>
+											</tr>
+										) ) }
+									</tbody>
+								</table>
+							</CardBody>
+						</Card>
+					) }
+				</div>
+			) }
 		</div>
 	);
 }

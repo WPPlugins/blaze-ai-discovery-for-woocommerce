@@ -57,7 +57,7 @@ final class VisibilityModule implements ModuleInterface {
 		add_action( self::MONTHLY_HOOK, [ VisibilityClient::class, 'refresh' ] );
 
 		add_action( 'admin_init', [ $this, 'maybe_schedule' ] );
-		add_action( 'blazeaid_consent_granted', [ $this, 'forget_schedule_check' ] );
+		add_action( 'blazeaid_consent_granted', [ $this, 'on_consent_granted' ] );
 		add_action( 'blazeaid_consent_revoked', [ $this, 'unschedule' ] );
 	}
 
@@ -95,6 +95,18 @@ final class VisibilityModule implements ModuleInterface {
 	 */
 	public function forget_schedule_check(): void {
 		delete_transient( self::SCHED_TRANSIENT );
+	}
+
+	/**
+	 * Consent granted (REST route, admin notice form or the onboarding
+	 * modal): forget the cached schedule answer and queue the first
+	 * visibility fetch right away, so the report is waiting when the owner
+	 * opens the AI Visibility page. enqueue_refresh() never queues twice, so
+	 * the page's own GET /visibility landing on the same request is safe.
+	 */
+	public function on_consent_granted(): void {
+		$this->forget_schedule_check();
+		self::enqueue_refresh();
 	}
 
 	/**
