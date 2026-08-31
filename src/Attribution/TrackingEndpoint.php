@@ -3,7 +3,8 @@
  * REST endpoint: POST /wp-json/blazeaid/v1/track
  *
  * Public endpoint (no auth) protected by payload signature validation.
- * Receives AI referral data from the inline JS tracker and stores it.
+ * Receives AI referral data from the inline JS tracker and stores it; the
+ * platform is derived server-side from the referrer host and utm_source.
  *
  * @package BlazeAiDiscovery
  */
@@ -33,11 +34,17 @@ class TrackingEndpoint {
 	/**
 	 * Handle an incoming tracking request.
 	 *
+	 * The platform is derived here from the referrer host and utm_source —
+	 * never trusted from the body. A well-formed but expired signature (a
+	 * page cached longer than the window) is answered with a fresh one so
+	 * the tracker can retry once.
+	 *
 	 * @param \WP_REST_Request $request The request.
 	 * @return \WP_REST_Response
 	 */
 	public function handle_track( \WP_REST_Request $request ): \WP_REST_Response {
 		$body = $request->get_json_params();
+		$body = is_array( $body ) ? $body : [];
 
 		// Validate required fields.
 		$payload   = $body['payload'] ?? null;
@@ -49,8 +56,18 @@ class TrackingEndpoint {
 
 		// Validate signature (silently reject — don't reveal failure reason).
 		if ( ! PayloadSignature::validate( $signature, $payload ) ) {
+			$fresh = PayloadSignature::resign_if_stale( $signature, $payload );
+			if ( null !== $fresh ) {
+				return new \WP_REST_Response( [ 'success' => false, 'resign' => $fresh ], 200 );
+			}
 			return new \WP_REST_Response( [ 'success' => false ], 200 );
 		}
+
+		$detected = self::detect( $body );
+		if ( null === $detected ) {
+			return new \WP_REST_Response( [ 'success' => false ], 200 );
+		}
+		[ $platform, $detection_method ] = $detected;
 
 		$landing = is_string( $payload['url'] ?? null ) ? $payload['url'] : '';
 		$hash    = VisitorIdentifier::hash();
@@ -58,23 +75,6 @@ class TrackingEndpoint {
 		// Throttle first: a repeat from the same visitor must not consume the daily cap.
 		if ( ! WriteGuard::allow( 'visit:' . $hash . ':' . md5( $landing ), 10 * MINUTE_IN_SECONDS ) || ! WriteGuard::under_daily_cap( 'visits', (int) $caps['visits'] ) ) {
 			return new \WP_REST_Response( [ 'success' => true ], 200 ); // Accepted, deliberately not stored.
-		}
-
-		$platform         = sanitize_text_field( $body['platform'] ?? '' );
-		$detection_method = sanitize_text_field( $body['detection_method'] ?? '' );
-
-		if ( empty( $platform ) || empty( $detection_method ) ) {
-			return new \WP_REST_Response( [ 'success' => false ], 200 );
-		}
-
-		$allowed_platforms = array_keys( Platforms::referrer_patterns() + [ 'google_ai' => [], 'other_ai' => [] ] );
-		if ( ! in_array( $platform, $allowed_platforms, true ) ) {
-			$platform = 'other_ai';
-		}
-
-		$allowed_methods = [ 'referrer', 'utm', 'text_fragment' ];
-		if ( ! in_array( $detection_method, $allowed_methods, true ) ) {
-			return new \WP_REST_Response( [ 'success' => false ], 200 );
 		}
 
 		global $wpdb;
@@ -104,6 +104,42 @@ class TrackingEndpoint {
 		}
 
 		return new \WP_REST_Response( [ 'success' => true ], 200 );
+	}
+
+	/**
+	 * Derive platform and detection method server-side, in the same order
+	 * the tracker does: referrer host, then utm_source, then the text
+	 * fragment (which never reaches the server, so the client's
+	 * detection_method is accepted as a hint for that layer only and the
+	 * platform is fixed to google_ai). The client's platform field is
+	 * ignored.
+	 *
+	 * @param array $body Decoded request body.
+	 * @return array{0: string, 1: string}|null [ platform, method ] or null when nothing is detected.
+	 */
+	public static function detect( array $body ): ?array {
+		$referrer = is_string( $body['referrer_url'] ?? null ) ? $body['referrer_url'] : '';
+		if ( '' !== $referrer ) {
+			$platform = Platforms::platform_from_referrer( $referrer );
+			if ( null !== $platform ) {
+				return [ $platform, 'referrer' ];
+			}
+		}
+
+		$utm_source = is_string( $body['utm_source'] ?? null ) ? $body['utm_source'] : '';
+		if ( '' !== $utm_source ) {
+			$platform = Platforms::platform_from_utm_source( $utm_source );
+			if ( null !== $platform ) {
+				return [ $platform, 'utm' ];
+			}
+		}
+
+		$hint = is_string( $body['detection_method'] ?? null ) ? $body['detection_method'] : '';
+		if ( 'text_fragment' === $hint ) {
+			return [ 'google_ai', 'text_fragment' ];
+		}
+
+		return null;
 	}
 
 	/**

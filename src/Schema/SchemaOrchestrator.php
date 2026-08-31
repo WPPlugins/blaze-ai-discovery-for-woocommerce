@@ -41,8 +41,10 @@ class SchemaOrchestrator {
 				break;
 
 			case CompatibilityDetector::SCHEMA_PRO:
-				// Schema Pro has limited filter API — use standalone with @id references.
-				$this->strategy = new StandaloneStrategy();
+				// Schema Pro does not replace WC_Structured_Data — augment
+				// WooCommerce's block; a second standalone block would
+				// duplicate Product with conflicting prices (adm-F8).
+				$this->strategy = new WooCommerceNativeStrategy();
 				break;
 
 			case CompatibilityDetector::STANDALONE:

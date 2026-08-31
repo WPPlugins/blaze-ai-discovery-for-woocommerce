@@ -23,12 +23,21 @@ class PayloadCache {
 	}
 
 	/**
+	 * An empty payload is never cached: it is what a broken response used to
+	 * decode to, and caching it turned a minutes-long incident into a day
+	 * of "no data" answers.
+	 *
 	 * @param string $key     Cache key (without the transient prefix).
 	 * @param array  $payload Payload to cache.
 	 * @param int    $ttl     Time to live, in seconds.
+	 * @return bool Whether the payload was stored.
 	 */
-	public static function set( string $key, array $payload, int $ttl ): void {
-		set_transient( self::PREFIX . $key, $payload, $ttl );
+	public static function set( string $key, array $payload, int $ttl ): bool {
+		if ( empty( $payload ) ) {
+			return false;
+		}
+
+		return (bool) set_transient( self::PREFIX . $key, $payload, $ttl );
 	}
 
 	/**

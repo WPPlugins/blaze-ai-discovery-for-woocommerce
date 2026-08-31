@@ -2,6 +2,11 @@
 /**
  * Versioned schema migrations using dbDelta.
  *
+ * The schema version is recorded only after every expected table has been
+ * verified to exist, so a failed CREATE (restricted DB user, strict-mode
+ * index errors) leaves the version behind and the migrator retries instead
+ * of reporting success over an empty database.
+ *
  * @package BlazeAiDiscovery
  */
 
@@ -11,30 +16,166 @@ defined( 'ABSPATH' ) || exit;
 
 class Migrator {
 
-	private const VERSION_OPTION = 'blazeaid_db_version';
-	private const TARGET_VERSION = 1;
+	public const VERSION_OPTION = 'blazeaid_db_version';
+	public const TARGET_VERSION = 1;
 
-	public function run(): void {
-		$current = (int) get_option( self::VERSION_OPTION, 0 );
+	/**
+	 * Transient set after a failed attempt so a broken database is retried
+	 * every few minutes rather than on every request. Holds the wpdb error
+	 * and the missing tables for the admin notice.
+	 */
+	public const RETRY_TRANSIENT = 'blazeaid_db_retry';
 
-		if ( $current >= self::TARGET_VERSION ) {
-			return;
+	/** Seconds between attempts while tables cannot be created. */
+	public const RETRY_INTERVAL = 5 * MINUTE_IN_SECONDS;
+
+	/**
+	 * Per-request cache of the missing-table check, keyed by table prefix so
+	 * switch_to_blog() never reuses another site's answer.
+	 *
+	 * @var array<string, string[]>
+	 */
+	private static array $missing_cache = [];
+
+	/**
+	 * True when the recorded schema version is at the target.
+	 */
+	public function is_current(): bool {
+		return (int) get_option( self::VERSION_OPTION, 0 ) >= self::TARGET_VERSION;
+	}
+
+	/**
+	 * Run the migration when it is needed: the version option is behind
+	 * (never installed, activated before WooCommerce, a future schema bump
+	 * applied by plugin update, or an earlier attempt that could not create
+	 * the tables), or - when $verify_tables is set - any expected table is
+	 * missing (site cloned without custom tables, a multisite subsite, a
+	 * table dropped by hand).
+	 *
+	 * The version compare is a single autoloaded option read, so the
+	 * $verify_tables = false form is cheap enough for every request; the
+	 * table check costs one SHOW TABLES per request and belongs on admin_init.
+	 *
+	 * @param bool $verify_tables Also check that every table exists.
+	 * @return bool True when the schema is complete after this call.
+	 */
+	public function maybe_run( bool $verify_tables = true ): bool {
+		if ( $this->is_current() ) {
+			if ( ! $verify_tables ) {
+				return true;
+			}
+			if ( [] === $this->missing_tables() ) {
+				return true;
+			}
 		}
 
-		require_once ABSPATH . 'wp-admin/includes/upgrade.php';
-
-		if ( $current < 1 ) {
-			$this->migrate_v1();
+		if ( false !== get_transient( self::RETRY_TRANSIENT ) ) {
+			// A recent attempt failed; do not hammer a database that cannot create tables.
+			return false;
 		}
 
-		update_option( self::VERSION_OPTION, self::TARGET_VERSION );
+		return $this->run();
+	}
+
+	/**
+	 * Apply the schema and record the version once every table is present.
+	 *
+	 * dbDelta is idempotent, so this is safe to call from activation, from
+	 * admin_init, per site under switch_to_blog(), and again after a failure.
+	 *
+	 * @return bool True when every expected table exists afterwards.
+	 */
+	public function run(): bool {
+		global $wpdb;
+
+		if ( ! function_exists( 'dbDelta' ) ) {
+			require_once ABSPATH . 'wp-admin/includes/upgrade.php';
+		}
+
+		$wpdb->last_error = '';
+		$this->migrate_v1();
+		$error = (string) $wpdb->last_error;
+
+		$missing = $this->missing_tables( true );
+
+		if ( [] === $missing ) {
+			update_option( self::VERSION_OPTION, self::TARGET_VERSION );
+			delete_transient( self::RETRY_TRANSIENT );
+			return true;
+		}
+
+		set_transient(
+			self::RETRY_TRANSIENT,
+			[
+				'error'   => $error,
+				'missing' => $missing,
+				'at'      => time(),
+			],
+			self::RETRY_INTERVAL
+		);
+
+		return false;
 	}
 
 	/**
 	 * Check if migrations are needed (for admin notices, etc.).
 	 */
 	public function needs_migration(): bool {
-		return (int) get_option( self::VERSION_OPTION, 0 ) < self::TARGET_VERSION;
+		return ! $this->is_current() || [] !== $this->missing_tables();
+	}
+
+	/**
+	 * Expected tables that do not exist for the current site prefix. One
+	 * SHOW TABLES per request per prefix; pass $refresh after a schema change.
+	 *
+	 * @param bool $refresh Ignore the per-request cache.
+	 * @return string[] Fully prefixed table names.
+	 */
+	public function missing_tables( bool $refresh = false ): array {
+		global $wpdb;
+
+		$prefix = (string) $wpdb->prefix;
+		if ( ! $refresh && isset( self::$missing_cache[ $prefix ] ) ) {
+			return self::$missing_cache[ $prefix ];
+		}
+
+		$like     = $wpdb->esc_like( $prefix . 'blazeaid_' ) . '%';
+		$existing = $wpdb->get_col( $wpdb->prepare( 'SHOW TABLES LIKE %s', $like ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
+		$existing = array_map( 'strtolower', array_map( 'strval', is_array( $existing ) ? $existing : [] ) );
+
+		$missing = [];
+		foreach ( Tables::all() as $table ) {
+			if ( ! in_array( strtolower( $table ), $existing, true ) ) {
+				$missing[] = $table;
+			}
+		}
+
+		self::$missing_cache[ $prefix ] = $missing;
+		return $missing;
+	}
+
+	/**
+	 * Details of the last failed attempt, for the admin notice.
+	 *
+	 * @return array{error: string, missing: string[], at: int}|null
+	 */
+	public function last_failure(): ?array {
+		$failure = get_transient( self::RETRY_TRANSIENT );
+		if ( ! is_array( $failure ) ) {
+			return null;
+		}
+		return [
+			'error'   => isset( $failure['error'] ) && is_string( $failure['error'] ) ? $failure['error'] : '',
+			'missing' => isset( $failure['missing'] ) && is_array( $failure['missing'] ) ? array_map( 'strval', $failure['missing'] ) : [],
+			'at'      => isset( $failure['at'] ) ? (int) $failure['at'] : 0,
+		];
+	}
+
+	/**
+	 * Forget the per-request table cache (tests, and after DROP TABLE).
+	 */
+	public static function reset_cache(): void {
+		self::$missing_cache = [];
 	}
 
 	private function migrate_v1(): void {

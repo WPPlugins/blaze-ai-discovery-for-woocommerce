@@ -4,7 +4,7 @@ Tags: ai seo, chatgpt, ai crawlers, ai visibility, woocommerce
 Requires at least: 6.4
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.1.2
+Stable tag: 1.1.3
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -40,7 +40,7 @@ Adds the Product properties assistants look for to your existing Schema.org mark
 Serves an llms.txt file at your site root listing your store, categories and key pages. Some tools read it, so it is generated for you; for a store it is low priority next to crawler access and structured data, and the plugin treats it that way.
 
 **Store audit, including Core Web Vitals**
-Eleven diagnostic checks covering what affects AI discoverability: WooCommerce version, SSL, REST API, existing schema, product data quality, robots.txt rules for AI crawlers, crawler access, Google for WooCommerce status, existing feed plugins, llms.txt and — with cloud checks on — mobile Core Web Vitals measured from real Chrome users.
+Twelve diagnostic checks covering what affects AI discoverability: WooCommerce version, store visibility (WooCommerce "Coming soon" mode), SSL, REST API, existing schema, product data quality, robots.txt rules for AI crawlers, crawler access, Google for WooCommerce status, existing feed plugins, llms.txt and — with cloud checks on — mobile Core Web Vitals measured from real Chrome users.
 
 = Key Features =
 
@@ -50,10 +50,10 @@ Eleven diagnostic checks covering what affects AI discoverability: WooCommerce v
 * Per-product AI readiness scoring with fix recommendations
 * AI traffic attribution dashboard with platform breakdown and revenue tracking
 * Order attribution — traces AI-referred visits through to WooCommerce orders
-* Enhanced Schema.org/JSON-LD that augments Yoast SEO or Rank Math (never duplicates)
+* Enhanced Schema.org/JSON-LD that augments your store's Product schema whether it is printed by WooCommerce, Yoast SEO (with its WooCommerce SEO add-on), or Rank Math (never duplicates)
 * Google Merchant Center data quality audit
 * Automatic llms.txt generation
-* Store readiness audit with 11 diagnostic checks
+* Store readiness audit with 12 diagnostic checks
 * Core Web Vitals — mobile field data (LCP, INP, CLS, TTFB) from real Chrome users
 * Zero-config — starts tracking the moment you activate
 * Works on cached sites (Kinsta, WP Engine, SiteGround, Cloudways, shared hosting)
@@ -112,7 +112,7 @@ No. The tracking script is delay-loaded using requestIdleCallback (runs only whe
 
 = Does it work with Yoast SEO or Rank Math? =
 
-Yes. The plugin detects which SEO plugin you're using and augments its schema output using the plugin's own filter hooks. It never creates duplicate schema blocks. Tested with Yoast SEO, Yoast WooCommerce SEO, and Rank Math.
+Yes. The plugin detects which system prints your Product schema — WooCommerce itself, Yoast's WooCommerce SEO add-on, or Rank Math — and augments that output through its filter hooks. It never creates duplicate schema blocks. Tested with Yoast SEO, Yoast WooCommerce SEO, and Rank Math.
 
 = What AI platforms can it detect? =
 
@@ -147,6 +147,26 @@ All data is stored locally in your WordPress database. Optional cloud checks sen
 5. AI Visibility — monthly ChatGPT and Google AI mentions, cited pages and who gets named instead
 
 == Changelog ==
+
+= 1.1.3 =
+* Fixed: product pages returned HTTP 500 and product saves failed on WooCommerce 8.0–9.1 (a WooCommerce 9.2+ method is now guarded)
+* Fixed: orders placed through the Checkout block (Store API) are now attributed to AI referrals; previously only the classic shortcode checkout was
+* Fixed: database tables are created on the first request with WooCommerce when the plugin was activated before WooCommerce, and repaired automatically if missing; the schema version is recorded only after every table exists, and a restricted database user sees a notice naming the missing tables
+* Fixed: multisite — network activation installs every site, new subsites are installed automatically, network uninstall cleans every site
+* Fixed: /llms.txt returned 404 after activation on some sites; the rewrite rule is registered before the rules are flushed and removed on deactivation
+* Fixed: deactivation cancels the scoring healthcheck job along with every other background job
+* Feed: generation runs as a background job with progress on the Feed page; products are processed in pages of 200 so large catalogues no longer exhaust memory (catalogues of 500 or fewer still generate instantly); works on hosts where WordPress cannot write files directly; write failures show an error instead of a blank 500
+* Feed: is_eligible_search reflects stock, purchasability, status and visibility; validation reads the written file (first 2,000 rows) and lists not-yet-searchable products separately
+* Attribution: the AI platform is derived on the server from the referrer host and utm_source, so visits from lookalike referrer domains are no longer credited to an AI platform; the tracker signature stays valid for 30 days and is refreshed automatically on long-cached pages (for up to 400 days from when the page was cached)
+* Retention: cleanup deletes everything older than 90 days in batches (was capped at 1,000 rows a day) and now also covers attributed orders
+* New "Store visibility" audit row: fails while WooCommerce "Coming soon" mode is on and links to Settings → Site visibility
+* Audit: the REST API, robots.txt and llms.txt rows report "Could not verify" with the HTTP code when the site answers the plugin's own request with 401/403/407/429, a server error or a bot challenge, instead of a pass; the self-fetch also requests one published product page and never takes more than 20 s
+* Audit: "Run audit now" finishes within a request — local checks run in full, cloud checks share a 12 s budget and rows that do not fit show as pending until the background audit fills them in
+* Cloud: a response that is not the expected JSON is never cached as an empty result; transient failures (connection errors, 429, 5xx) are retried once; new filter blazeaid_cloud_retry_delay
+* Scoring: batch scoring resumes from the last product actually scored, retries a stalled chunk three times and then marks the run failed with a reason; a second run cannot start while one is running
+* Admin: pages say when the REST API is blocked (session expired or a security plugin) or answers with something other than JSON; every status poll stops after 20 minutes and when the page is left
+* Schema: enhancement now works with Yoast SEO free and Rank Math — Yoast free stores augment WooCommerce's own Product block (only the Yoast WooCommerce SEO add-on replaces it), and the Rank Math integration now matches the payload Rank Math actually passes to its filter
+* Schema: Schema Pro stores no longer get a second Product JSON-LD block from this plugin; the plugin augments WooCommerce's block instead
 
 = 1.1.2 =
 * Dashboard keeps checking for the first audit, shows when it is still queued, and can run it immediately
@@ -216,6 +236,9 @@ This plugin can connect to Blaze Commerce cloud services. These connections are 
 All other features — attribution, scoring, schema, feed generation, llms.txt, the remaining audit checks — run entirely on your server. If cloud checks are off, no request leaves your site.
 
 == Upgrade Notice ==
+
+= 1.1.3 =
+Compatibility release: fixes product-page errors on WooCommerce 8.0–9.1, attribution for the Checkout block, feed generation on large catalogues, and installs where the plugin was activated before WooCommerce. Update recommended for every store.
 
 = 1.1.2 =
 The Dashboard keeps checking for the first audit and can run it immediately; background jobs can be run on demand when the site's queue is behind. Site verification works on sites whose security plugin rejects unauthenticated REST requests. Admin pages load on WordPress 6.4 and 6.5.

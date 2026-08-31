@@ -13,6 +13,10 @@ defined( 'ABSPATH' ) || exit;
 
 use BlazeAiDiscovery\Schema\Builders\ProductSchemaBuilder;
 
+// Unreachable in production: WooCommerce is a hard requirement (Requires
+// Plugins in the plugin header), so WC_Structured_Data always exists and
+// CompatibilityDetector never returns STANDALONE on a real store. Kept only
+// so the detector's STANDALONE branch has a strategy to instantiate.
 class StandaloneStrategy implements StrategyInterface {
 
 	public function register(): void {

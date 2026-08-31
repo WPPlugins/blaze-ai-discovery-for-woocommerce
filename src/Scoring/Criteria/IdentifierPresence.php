@@ -51,14 +51,21 @@ class IdentifierPresence implements CriterionInterface {
 	public static function detect_gtin( \WC_Product $product ): string {
 		$product_id = $product->get_id();
 
-		// WooCommerce native GTIN field (added in WC 9.2+).
-		$gtin = $product->get_global_unique_id();
-		if ( ! empty( $gtin ) ) {
-			return (string) $gtin;
+		// WooCommerce native GTIN field. The getter only exists from WC 9.2;
+		// on 8.0-9.1 an unguarded call fatals every product page and save.
+		if ( method_exists( $product, 'get_global_unique_id' ) ) {
+			$gtin = $product->get_global_unique_id();
+			if ( ! empty( $gtin ) ) {
+				return (string) $gtin;
+			}
 		}
 
-		// Common meta keys from various plugins.
+		// Common meta keys from various plugins. `_global_unique_id` is the
+		// meta WC 9.2+ stores the native field in, so a store that ran a newer
+		// WooCommerce (or a migration that wrote it directly) keeps its GTINs
+		// on an older core too.
 		$meta_keys = [
+			'_global_unique_id',
 			'_gtin',
 			'gtin',
 			'_wpm_gtin_code',      // Product GTIN for WooCommerce.

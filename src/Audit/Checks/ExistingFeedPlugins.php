@@ -18,7 +18,7 @@ class ExistingFeedPlugins implements CheckInterface {
 			'product-feed-pro-for-woocommerce/woocommerce-sea.php'    => 'Product Feed PRO',
 			'wp-product-feed-manager/wp-product-feed-manager.php'     => 'WP Product Feed Manager',
 			'woo-product-feed-pro/woocommerce-sea.php'                => 'Product Feed PRO (alt)',
-			'ctx-feed/ctx-feed.php'                                   => 'CTX Feed',
+			'webappick-product-feed-for-woocommerce/woo-feed.php'     => 'CTX Feed',
 			'pinterest-for-woocommerce/pinterest-for-woocommerce.php' => 'Pinterest for WooCommerce',
 		];
 

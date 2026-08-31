@@ -4,7 +4,10 @@
  *
  * Modeled on Independent Analytics: inline script survives page caching,
  * uses requestIdleCallback for zero Core Web Vitals impact, and sends
- * data to a local REST endpoint via fetch with keepalive.
+ * data to a local REST endpoint via fetch with keepalive. Referrer hosts
+ * are matched host-anchored (the server re-derives the platform anyway),
+ * and a stale signature from a long-cached page is retried once with the
+ * fresh one the endpoint hands back.
  *
  * @package BlazeAiDiscovery
  */
@@ -84,8 +87,11 @@ class InlineTracker {
 			'var params=new URLSearchParams(window.location.search);' .
 			'var hash=window.location.hash||\'\';' .
 			'var platform=null;var method=null;' .
-			'var refLower=ref.toLowerCase();var rm=c.referrerMap;' .
-			'for(var domain in rm){if(refLower.indexOf(domain)!==-1){platform=rm[domain];method=\'referrer\';break;}}' .
+			// Host-anchored referrer match: exact host or a subdomain of it, plus the path prefix when the pattern has one.
+			'var refHost=\'\',refPath=\'/\';' .
+			'if(ref){try{var u=new URL(ref);refHost=(u.hostname||\'\').toLowerCase();refPath=u.pathname||\'/\';}catch(e){}}' .
+			'if(refHost){var rm=c.referrerMap;for(var d in rm){var i=d.indexOf(\'/\');var dh=i===-1?d:d.slice(0,i);var dp=i===-1?\'\':d.slice(i);' .
+			'if((refHost===dh||refHost.slice(-(dh.length+1))===\'.\'+dh)&&(!dp||refPath.indexOf(dp)===0)){platform=rm[d];method=\'referrer\';break;}}}' .
 			'if(!platform){var src=(params.get(\'utm_source\')||\'\').toLowerCase();if(src){var um=c.utmMap;if(um[src]){platform=um[src];method=\'utm\';}}}' .
 			'if(!platform&&hash.indexOf(\':~:text=\')!==-1){platform=\'google_ai\';method=\'text_fragment\';}' .
 			'if(!platform)return;' .
@@ -93,10 +99,13 @@ class InlineTracker {
 			'utm_source:params.get(\'utm_source\')||null,utm_medium:params.get(\'utm_medium\')||null,' .
 			'utm_campaign:params.get(\'utm_campaign\')||null,search_query:params.get(\'q\')||params.get(\'query\')||null,' .
 			'payload:c.payload,signature:c.signature};' .
-			'var json=JSON.stringify(body);' .
-			'if(navigator.sendBeacon){navigator.sendBeacon(c.endpoint,new Blob([json],{type:\'application/json\'}));}' .
-			'else if(window.fetch){fetch(c.endpoint,{method:\'POST\',body:json,headers:{\'Content-Type\':\'application/json\'},keepalive:true});}' .
-			'else{var xhr=new XMLHttpRequest();xhr.open(\'POST\',c.endpoint);xhr.setRequestHeader(\'Content-Type\',\'application/json\');xhr.send(json);}' .
+			// fetch first: it returns the response, so a stale signature (page cached past the window) can be re-signed and retried once.
+			'var send=function(sig,retry){body.signature=sig;var json=JSON.stringify(body);' .
+			'if(window.fetch){fetch(c.endpoint,{method:\'POST\',body:json,headers:{\'Content-Type\':\'application/json\'},keepalive:true})' .
+			'.then(function(r){return r.json();}).then(function(d){if(retry&&d&&typeof d.resign===\'string\'&&d.resign){send(d.resign,false);}}).catch(function(){});}' .
+			'else if(navigator.sendBeacon){navigator.sendBeacon(c.endpoint,new Blob([json],{type:\'application/json\'}));}' .
+			'else{var xhr=new XMLHttpRequest();xhr.open(\'POST\',c.endpoint);xhr.setRequestHeader(\'Content-Type\',\'application/json\');xhr.send(json);}};' .
+			'send(c.signature,true);' .
 			'var d=new Date();d.setTime(d.getTime()+30*24*60*60*1000);var ex=\'expires=\'+d.toUTCString();' .
 			'var sec=(location.protocol===\'https:\')?\';Secure\':\'\';' .
 			'document.cookie=\'blazeaid_src=\'+platform+\';\'+ex+\';path=/;SameSite=Lax\'+sec;' .

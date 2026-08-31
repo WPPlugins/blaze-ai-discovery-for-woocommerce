@@ -31,6 +31,16 @@ final class VisibilityClient {
 	private const ERROR_TTL = 3600;
 
 	/**
+	 * A 2xx that was not the display payload (an HTML error page, a
+	 * challenge) is not cached as data; the local notice for it is kept
+	 * only briefly so the next refresh retries soon.
+	 */
+	private const BAD_PAYLOAD_TTL = 300;
+
+	/** Top-level keys the display payload must carry (on top of `version`). */
+	private const REQUIRED_KEYS = [ 'sections' ];
+
+	/**
 	 * @return array|null Sanitised payload from the transient cache, or null.
 	 */
 	public static function cached(): ?array {
@@ -48,14 +58,15 @@ final class VisibilityClient {
 			return self::notices_only( 'consent_off' );
 		}
 
-		$result = CloudClient::post( self::ENDPOINT, self::request_body() );
+		$result = CloudClient::post( self::ENDPOINT, self::request_body(), self::REQUIRED_KEYS );
 		update_option( self::OPTION_LAST_RUN, current_time( 'mysql', true ), false );
 
 		if ( is_wp_error( $result ) ) {
 			$data    = $result->get_error_data();
 			$notices = ( is_array( $data ) && isset( $data['notices'] ) ) ? $data['notices'] : [];
-			$payload = self::notices_only( $result->get_error_code(), $notices );
-			PayloadCache::set( self::CACHE_KEY, $payload, self::ERROR_TTL );
+			$ttl     = CloudClient::ERROR_BAD_PAYLOAD === $result->get_error_code() ? self::BAD_PAYLOAD_TTL : self::ERROR_TTL;
+			$payload = self::notices_only( $result->get_error_code(), $notices, $ttl );
+			PayloadCache::set( self::CACHE_KEY, $payload, $ttl );
 			return $payload;
 		}
 
@@ -133,15 +144,17 @@ final class VisibilityClient {
 	 * Payload with no data, one local warning notice (keyed by error code)
 	 * and any sanitised notices the service sent alongside the error.
 	 *
-	 * @param string $code    consent_off | site_verification_failed | rate_limited | disabled | http_error.
+	 * @param string $code    consent_off | site_verification_failed | rate_limited | disabled | blazeaid_bad_payload | http_error.
 	 * @param array  $notices Server notices carried on the WP_Error.
+	 * @param int    $ttl     Cache lifetime reported in the payload.
 	 */
-	private static function notices_only( string $code, array $notices = [] ): array {
+	private static function notices_only( string $code, array $notices = [], int $ttl = self::ERROR_TTL ): array {
 		$texts = [
-			'consent_off'              => __( 'Cloud checks are not enabled for this site, so AI visibility data is not being fetched.', 'blaze-ai-discovery-for-woocommerce' ),
-			'site_verification_failed' => __( 'Blaze Commerce could not verify this site. Make sure the store is publicly reachable and try again.', 'blaze-ai-discovery-for-woocommerce' ),
-			'rate_limited'             => __( 'Rate limit reached for AI visibility refreshes. Please try again tomorrow.', 'blaze-ai-discovery-for-woocommerce' ),
-			'disabled'                 => __( 'The AI visibility service is temporarily unavailable. Data will refresh automatically when it returns.', 'blaze-ai-discovery-for-woocommerce' ),
+			'consent_off'                  => __( 'Cloud checks are not enabled for this site, so AI visibility data is not being fetched.', 'blaze-ai-discovery-for-woocommerce' ),
+			'site_verification_failed'     => __( 'Blaze Commerce could not verify this site. Make sure the store is publicly reachable and try again.', 'blaze-ai-discovery-for-woocommerce' ),
+			'rate_limited'                 => __( 'Rate limit reached for AI visibility refreshes. Please try again tomorrow.', 'blaze-ai-discovery-for-woocommerce' ),
+			'disabled'                     => __( 'The AI visibility service is temporarily unavailable. Data will refresh automatically when it returns.', 'blaze-ai-discovery-for-woocommerce' ),
+			CloudClient::ERROR_BAD_PAYLOAD => __( 'The AI visibility service answered with something other than a report (a network or firewall page, most likely). It will be retried shortly.', 'blaze-ai-discovery-for-woocommerce' ),
 		];
 		if ( ! isset( $texts[ $code ] ) ) {
 			$code = 'http_error';
@@ -156,7 +169,7 @@ final class VisibilityClient {
 
 		return [
 			'version'      => 1,
-			'ttl'          => self::ERROR_TTL,
+			'ttl'          => $ttl,
 			'generated_at' => gmdate( 'c' ),
 			'period'       => null,
 			'notices'      => array_merge( [ $local ], PayloadSanitizer::notices( $notices ) ),

@@ -4,7 +4,8 @@
  *
  * JS sets cookies on AI referral detection. This class reads them at
  * add-to-cart (always uncached) and stores attribution in the WC session
- * so it survives through to checkout.
+ * so it survives through to checkout; OrderAttributor also reads the
+ * cookies directly for Store API (Checkout block) orders.
  *
  * @package BlazeAiDiscovery
  */
@@ -46,6 +47,20 @@ class CookieBridge {
 			return;
 		}
 
+		$attribution = self::read_cookies();
+		if ( null === $attribution ) {
+			return;
+		}
+
+		WC()->session->set( self::SESSION_KEY, $attribution );
+	}
+
+	/**
+	 * Read and normalise the tracker cookies on the current request.
+	 *
+	 * @return array{source: string, referred_at: int, landing_page: string}|null Null when no recognised source cookie is present.
+	 */
+	public static function read_cookies(): ?array {
 		// phpcs:disable WordPress.Security.ValidatedSanitizedInput
 		$source = isset( $_COOKIE[ self::COOKIE_SRC ] ) ? sanitize_text_field( wp_unslash( $_COOKIE[ self::COOKIE_SRC ] ) ) : '';
 		$ts     = isset( $_COOKIE[ self::COOKIE_TS ] ) ? absint( $_COOKIE[ self::COOKIE_TS ] ) : 0;
@@ -53,24 +68,19 @@ class CookieBridge {
 		// phpcs:enable
 
 		if ( empty( $source ) ) {
-			return;
+			return null;
 		}
 
 		$source = self::normalise_source( $source );
-		$lp     = self::normalise_landing( $lp );
-
 		if ( null === $source ) {
-			return;
+			return null;
 		}
 
-		WC()->session->set(
-			self::SESSION_KEY,
-			[
-				'source'       => $source,
-				'referred_at'  => $ts,
-				'landing_page' => $lp,
-			]
-		);
+		return [
+			'source'       => $source,
+			'referred_at'  => $ts,
+			'landing_page' => self::normalise_landing( $lp ),
+		];
 	}
 
 	/**

@@ -1,8 +1,13 @@
 import { useState, useEffect } from '@wordpress/element';
-import { Card, CardHeader, CardBody, Button, Spinner } from '@wordpress/components';
+import { Card, CardHeader, CardBody, Button, Spinner, Notice } from '@wordpress/components';
 import { __, sprintf } from '@wordpress/i18n';
 import apiFetch from '@wordpress/api-fetch';
 import JobsHealthNotice, { fetchJobsHealth } from '../components/JobsHealthNotice';
+import RestErrorNotice, { classifyRestError, restErrorMessage } from '../components/restErrors';
+import { startPoll, stopReasonToErrorKind } from '../components/polling';
+
+// GET /scores/progress every 3 s while a run is in flight; 20 min cap.
+const PROGRESS_POLL_MS = 3000;
 
 const severityStyle = ( severity ) => {
 	switch ( severity ) {
@@ -124,6 +129,17 @@ export default function Products() {
 	const [ loading, setLoading ] = useState( true );
 	const [ scoring, setScoring ] = useState( false );
 	const [ jobsHealth, setJobsHealth ] = useState( null );
+	// 401/403, non-JSON or no response from the REST API.
+	const [ restError, setRestError ] = useState( null );
+	const [ scoringNotice, setScoringNotice ] = useState( null );
+
+	const noteRestError = ( errOrKind ) => {
+		const kind = typeof errOrKind === 'string' ? errOrKind : classifyRestError( errOrKind );
+		if ( restErrorMessage( kind ) ) {
+			setRestError( kind );
+		}
+		return kind;
+	};
 
 	// Refetch everything; `initial` shows the page spinner (which would
 	// unmount the jobs notice and lose its result line on a later refetch).
@@ -148,28 +164,67 @@ export default function Products() {
 				setScoring( true );
 			}
 			setLoading( false );
-		} ).catch( () => setLoading( false ) );
+		} ).catch( ( err ) => {
+			noteRestError( err );
+			setLoading( false );
+		} );
 	};
 
-	useEffect( () => loadData( true ), [] );
+	useEffect( () => loadData( true ), [] ); // eslint-disable-line react-hooks/exhaustive-deps
 
+	// While a run is in flight: poll progress until it completes or fails.
+	// Bounded (20 min), stops on a 401/403 or three unexpected responses,
+	// and the timer is cleared when the page unmounts.
 	useEffect( () => {
-		if ( ! scoring ) return;
-		const interval = setInterval( () => {
-			apiFetch( { path: '/blazeaid/v1/scores/progress' } ).then( ( pr ) => {
+		if ( ! scoring ) {
+			return undefined;
+		}
+		let last = null;
+		const isOver = ( pr ) => !! pr && ( pr.status === 'complete' || pr.status === 'idle' || pr.status === 'failed' );
+		return startPoll( {
+			request: () => apiFetch( { path: '/blazeaid/v1/scores/progress' } ),
+			onData: ( pr ) => {
+				last = pr;
 				setProgress( pr );
-				if ( pr.status === 'complete' || pr.status === 'idle' ) {
-					setScoring( false );
-					loadData();
+			},
+			isDone: isOver,
+			intervalMs: PROGRESS_POLL_MS,
+			onStop: ( reason ) => {
+				setScoring( false );
+				if ( reason === 'done' ) {
+					if ( last && last.status !== 'failed' ) {
+						loadData( false );
+					}
+					return;
 				}
-			} );
-		}, 3000 );
-		return () => clearInterval( interval );
-	}, [ scoring ] );
+				if ( reason === 'timeout' ) {
+					setScoringNotice( __( 'Scoring is still running in the background — reload the page later to see the result.', 'blaze-ai-discovery-for-woocommerce' ) );
+					return;
+				}
+				const kind = stopReasonToErrorKind( reason );
+				if ( kind ) {
+					noteRestError( kind );
+				}
+			},
+		} );
+	}, [ scoring ] ); // eslint-disable-line react-hooks/exhaustive-deps
 
 	const startScoring = () => {
+		setScoringNotice( null );
 		setScoring( true );
-		apiFetch( { path: '/blazeaid/v1/scores/recalculate', method: 'POST' } );
+		apiFetch( { path: '/blazeaid/v1/scores/recalculate', method: 'POST' } )
+			.then( ( r ) => {
+				if ( r && r.progress ) {
+					setProgress( r.progress );
+				}
+			} )
+			.catch( ( err ) => {
+				setScoring( false );
+				const kind = noteRestError( err );
+				if ( ! restErrorMessage( kind ) ) {
+					setScoringNotice( __( 'Could not start scoring. Please try again.', 'blaze-ai-discovery-for-woocommerce' ) );
+				}
+			} );
 	};
 
 	if ( loading ) {
@@ -193,7 +248,23 @@ export default function Products() {
 				</Button>
 			</div>
 
+			{ restError && <RestErrorNotice kind={ restError } /> }
+
 			<JobsHealthNotice health={ jobsHealth } onRunNow={ () => loadData( false ) } />
+
+			{ progress?.status === 'failed' && (
+				<div style={ { display: 'grid', gap: 12, marginBottom: 16 } }>
+					<Notice status="error" isDismissible={ false }>
+						{ progress.reason || __( 'The last scoring run stopped before it finished. Click Recalculate All to start again.', 'blaze-ai-discovery-for-woocommerce' ) }
+					</Notice>
+				</div>
+			) }
+
+			{ scoringNotice && (
+				<div style={ { display: 'grid', gap: 12, marginBottom: 16 } }>
+					<Notice status="warning" onRemove={ () => setScoringNotice( null ) }>{ scoringNotice }</Notice>
+				</div>
+			) }
 
 			{ scoring && progress?.status === 'running' && (
 				<Card style={ { marginBottom: 16 } }>

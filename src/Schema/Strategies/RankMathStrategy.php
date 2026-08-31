@@ -3,7 +3,9 @@
  * Schema augmentation via Rank Math filters.
  *
  * Uses rank_math/json_ld (priority 15) to modify the Product node.
- * Handles both single-object and @graph structures.
+ * Handles @graph structures, Rank Math's real flat keyed entity map
+ * (@context/@graph are added after this filter runs), and single-object
+ * structures.
  *
  * @package BlazeAiDiscovery
  */
@@ -18,6 +20,21 @@ class RankMathStrategy implements StrategyInterface {
 
 	public function register(): void {
 		add_filter( 'rank_math/json_ld', [ $this, 'augment' ], 15, 2 );
+
+		$module_on = false;
+		if ( class_exists( '\RankMath\Helper' ) && method_exists( '\RankMath\Helper', 'is_module_active' ) ) {
+			$module_on = (bool) \RankMath\Helper::is_module_active( 'woocommerce' );
+		}
+
+		// Rank Math leaves WooCommerce's native Product block in place
+		// unless its "Remove Schema.org Markup" toggle is on. We augment
+		// the WC block only when Rank Math's WooCommerce module is off
+		// (Rank Math then emits no Product node of its own); when the
+		// module is on we never touch the WC block, so we don't extend a
+		// duplicate-block configuration.
+		if ( ! $module_on ) {
+			add_filter( 'woocommerce_structured_data_product', [ new WooCommerceNativeStrategy(), 'augment' ], 20, 2 );
+		}
 	}
 
 	/**
@@ -45,6 +62,26 @@ class RankMathStrategy implements StrategyInterface {
 				}
 			}
 			return $json_ld;
+		}
+
+		// Rank Math passes a flat keyed map of entities and wraps it in
+		// @context/@graph AFTER this filter (adm-F7). Augment any
+		// Product-like value; leave every other entity untouched. Gated on
+		// the payload itself not being a typed node — otherwise a single
+		// Product node with a nested Product-like property (e.g.
+		// isRelatedTo) would have only the nested node augmented here,
+		// short-circuiting before the top-level node is ever touched.
+		if ( ! isset( $json_ld['@type'] ) ) {
+			$augmented = false;
+			foreach ( $json_ld as $key => $value ) {
+				if ( is_array( $value ) && isset( $value['@type'] ) && $this->is_product_type( $value['@type'] ) ) {
+					$json_ld[ $key ] = $this->augment_product_node( $value, $product );
+					$augmented       = true;
+				}
+			}
+			if ( $augmented ) {
+				return $json_ld;
+			}
 		}
 
 		// Handle single Product object.

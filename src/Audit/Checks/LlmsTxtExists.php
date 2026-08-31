@@ -4,6 +4,8 @@ namespace BlazeAiDiscovery\Audit\Checks;
 
 defined( 'ABSPATH' ) || exit;
 
+use BlazeAiDiscovery\Audit\CrawlerAccess\SelfFetch;
+
 class LlmsTxtExists implements CheckInterface {
 
 	public function name(): string {
@@ -20,6 +22,16 @@ class LlmsTxtExists implements CheckInterface {
 			return [
 				'status'  => 'warning',
 				'message' => __( 'Could not check for llms.txt. This file helps AI crawlers understand your store.', 'blaze-ai-discovery-for-woocommerce' ),
+			];
+		}
+
+		// 401/403/407/429/5xx or a bot challenge: the file may well be served,
+		// the plugin's own request just could not get to it.
+		$unverifiable = SelfFetch::unverifiable( $response );
+		if ( null !== $unverifiable ) {
+			return [
+				'status'  => 'warning',
+				'message' => SelfFetch::unverifiable_message( $unverifiable ),
 			];
 		}
 

@@ -5,6 +5,8 @@ import apiFetch from '@wordpress/api-fetch';
 import CloudChecksModal from '../components/CloudChecksModal';
 import CloudConsentCard from '../components/CloudConsentCard';
 import JobsHealthNotice, { fetchJobsHealth } from '../components/JobsHealthNotice';
+import RestErrorNotice, { classifyRestError, restErrorMessage } from '../components/restErrors';
+import { startPoll, stopReasonToErrorKind } from '../components/polling';
 
 // First-run polling: GET /audit every 5 s for 3 min, then every 30 s up to
 // 20 min (a queue that only moves on visits can take that long).
@@ -28,6 +30,11 @@ const crawlerAccessResult = ( audit ) =>
 	( audit?.results || [] ).find( ( r ) => Array.isArray( r.crawlers ) ) || null;
 
 const probeRan = ( audit ) => crawlerAccessResult( audit )?.probe?.ran === true;
+
+// Rows the forced inline run could not finish within its cloud budget; the
+// queued background audit replaces them (F-011).
+const pendingRows = ( audit ) => ( audit?.results || [] ).filter( ( r ) => r && r.status === 'pending' );
+const auditHasPending = ( audit ) => pendingRows( audit ).length > 0;
 
 const blockedRetrievalCrawlers = ( result ) =>
 	( result?.crawlers || [] ).filter(
@@ -240,6 +247,7 @@ function AuditCard( { audit } ) {
 		const fails = results.filter( ( c ) => c && c.status === 'fail' ).length;
 		const warnings = results.filter( ( c ) => c && c.status === 'warning' ).length;
 		const issues = fails + warnings;
+		const pending = results.filter( ( c ) => c && c.status === 'pending' ).length;
 		const bg = fails > 0 ? '#f8d7da' : warnings > 0 ? '#fff3cd' : '#d4edda';
 		const color = fails > 0 ? '#721c24' : warnings > 0 ? '#856404' : '#155724';
 		icon = <Bubble bg={ bg } color={ color } fontSize={ 24 }>{ fails > 0 ? '✗' : warnings > 0 ? '⚠' : '✓' }</Bubble>;
@@ -255,6 +263,13 @@ function AuditCard( { audit } ) {
 				__( 'All %d checks passed', 'blaze-ai-discovery-for-woocommerce' ),
 				results.length
 			);
+		if ( pending > 0 ) {
+			body += ' · ' + sprintf(
+				/* translators: %d: number of audit rows whose cloud check is still running */
+				_n( '%d cloud check still running', '%d cloud checks still running', pending, 'blaze-ai-discovery-for-woocommerce' ),
+				pending
+			);
+		}
 	} else {
 		icon = <Bubble bg="#f0f0f0" color="#757575" fontSize={ 24 }>?</Bubble>;
 		body = __( 'No audit result yet', 'blaze-ai-discovery-for-woocommerce' );
@@ -368,55 +383,59 @@ export default function Dashboard() {
 	const [ jobsHealth, setJobsHealth ] = useState( null );
 	const [ probeState, setProbeState ] = useState( null ); // null | 'waiting' | 'done'
 	const [ reminderOpen, setReminderOpen ] = useState( false );
+	// A REST failure that is not "nothing yet": 401/403 (session expired or a
+	// security plugin), non-JSON, or no response. Shown instead of the
+	// "background jobs haven't run" copy, which used to swallow all of them.
+	const [ restError, setRestError ] = useState( null );
 
-	// One live poll at a time; bumping the token cancels the previous one (and all on unmount).
-	const pollToken = useRef( 0 );
+	// One live audit poll at a time; stop() cancels the previous one (and all on unmount).
+	const pollStop = useRef( null );
 	const firstRunStarted = useRef( false );
 	const modalOffered = useRef( false );
 	const reminderRecorded = useRef( false );
 	const dismissedWithAudit = useRef( false );
-	useEffect( () => () => { pollToken.current += 1; }, [] );
+	const stopAuditPoll = () => {
+		if ( pollStop.current ) {
+			pollStop.current();
+			pollStop.current = null;
+		}
+	};
+	useEffect( () => stopAuditPoll, [] );
+
+	const noteRestError = ( errOrKind ) => {
+		const kind = typeof errOrKind === 'string' ? errOrKind : classifyRestError( errOrKind );
+		if ( restErrorMessage( kind ) ) {
+			setRestError( kind );
+		}
+		return kind;
+	};
 
 	// Polls GET /audit until done(data) is true: every 5 s for 3 min, then
-	// (after calling onSlow once) every 30 s until 20 min have passed.
+	// (after calling onSlow once) every 30 s until 20 min have passed. Stops
+	// early on a 401/403 or three unexpected responses and says so.
 	const pollAudit = ( done, onSlow ) => {
-		const token = ++pollToken.current;
-		const startedAt = Date.now();
-		let slowNotified = false;
-		const tick = () => {
-			if ( token !== pollToken.current ) {
-				return;
-			}
-			apiFetch( { path: '/blazeaid/v1/audit' } )
-				.catch( () => null )
-				.then( ( data ) => {
-					if ( token !== pollToken.current ) {
-						return;
-					}
-					if ( data && data.run_at ) {
-						setAudit( data );
-						if ( done( data ) ) {
-							return;
-						}
-					}
-					const elapsed = Date.now() - startedAt;
-					if ( elapsed >= AUDIT_POLL_MAX_MS ) {
-						return;
-					}
-					if ( elapsed >= AUDIT_POLL_LIMIT_MS ) {
-						if ( ! slowNotified ) {
-							slowNotified = true;
-							if ( onSlow ) {
-								onSlow();
-							}
-						}
-						setTimeout( tick, AUDIT_SLOW_POLL_MS );
-						return;
-					}
-					setTimeout( tick, AUDIT_POLL_MS );
-				} );
-		};
-		setTimeout( tick, AUDIT_POLL_MS );
+		stopAuditPoll();
+		pollStop.current = startPoll( {
+			request: () => apiFetch( { path: '/blazeaid/v1/audit' } ),
+			onData: ( data ) => {
+				if ( data && data.run_at ) {
+					setAudit( data );
+				}
+			},
+			isDone: ( data ) => !! ( data && data.run_at && done( data ) ),
+			intervalMs: AUDIT_POLL_MS,
+			slowAfterMs: AUDIT_POLL_LIMIT_MS,
+			slowIntervalMs: AUDIT_SLOW_POLL_MS,
+			onSlow,
+			maxMs: AUDIT_POLL_MAX_MS,
+			onStop: ( reason ) => {
+				pollStop.current = null;
+				const kind = stopReasonToErrorKind( reason );
+				if ( kind ) {
+					noteRestError( kind );
+				}
+			},
+		} );
 	};
 
 	const refreshJobsHealth = () => fetchJobsHealth().then( ( h ) => {
@@ -447,57 +466,68 @@ export default function Dashboard() {
 				setJobsHealth( h );
 			}
 			setLoading( false );
-		} ).catch( () => setLoading( false ) );
-	}, [ days ] );
+		} ).catch( ( err ) => {
+			noteRestError( err );
+			setLoading( false );
+		} );
+	}, [ days ] ); // eslint-disable-line react-hooks/exhaustive-deps
 
 	// Cloud results arrive in the background: while the visibility report is
-	// pending, or consent is on but the crawler probe has not run yet, poll
-	// until they land (5 s, up to 3 min) instead of waiting for a reload.
-	const cloudPollToken = useRef( 0 );
-	useEffect( () => () => { cloudPollToken.current += 1; }, [] );
+	// pending, consent is on but the crawler probe has not run yet, or the
+	// forced inline audit left rows pending, poll until they land (5 s for
+	// 3 min, then 30 s, 20 min cap) instead of waiting for a reload. The
+	// effect depends on the pending *booleans*, not the audit object, so a
+	// poll that stores a fresh audit does not restart the clock (adm-F12).
+	const consentOn = consent ? !! consent.granted : false;
+	const crawlerRow = crawlerAccessResult( audit );
+	const probePending = !! ( consentOn && crawlerRow && crawlerRow.probe && crawlerRow.probe.ran === false && crawlerRow.probe.notice === 'consent_off' );
+	const rowsPending = auditHasPending( audit );
+	const visibilityPending = visibility?.state === 'pending' || ( consentOn && visibility?.state === 'consent_off' );
 	useEffect( () => {
-		const consentOn = consent ? !! consent.granted : false;
-		const crawlerRow = Array.isArray( audit?.results ) ? audit.results.find( ( c ) => c && c.crawlers ) : null;
-		const probePending = consentOn && crawlerRow && crawlerRow.probe && crawlerRow.probe.ran === false && crawlerRow.probe.notice === 'consent_off';
-		const visibilityPending = visibility?.state === 'pending' || ( consentOn && visibility?.state === 'consent_off' );
-		if ( loading || ( ! probePending && ! visibilityPending ) ) {
-			return;
+		if ( loading || ( ! probePending && ! visibilityPending && ! rowsPending ) ) {
+			return undefined;
 		}
-		const token = ++cloudPollToken.current;
-		const startedAt = Date.now();
-		const tick = () => {
-			if ( token !== cloudPollToken.current || Date.now() - startedAt > AUDIT_POLL_LIMIT_MS ) {
-				return;
-			}
-			Promise.all( [
-				visibilityPending ? apiFetch( { path: '/blazeaid/v1/visibility' } ).catch( () => null ) : Promise.resolve( undefined ),
-				probePending ? apiFetch( { path: '/blazeaid/v1/audit' } ).catch( () => null ) : Promise.resolve( undefined ),
-			] ).then( ( [ v, a ] ) => {
-				if ( token !== cloudPollToken.current ) {
-					return;
-				}
-				if ( v !== undefined && v ) {
+		const wantVisibility = visibilityPending;
+		const wantAudit = probePending || rowsPending;
+		const stillPending = ( [ v, a ] ) => {
+			const stillVisibility = wantVisibility ? !! ( v && v.state === 'pending' ) : false;
+			const row = wantAudit ? crawlerAccessResult( a ) : null;
+			const stillProbe = wantAudit ? !! ( row && row.probe && row.probe.ran === false ) : false;
+			const stillRows = wantAudit ? auditHasPending( a ) : false;
+			return stillVisibility || stillProbe || stillRows;
+		};
+		return startPoll( {
+			request: () => Promise.all( [
+				wantVisibility ? apiFetch( { path: '/blazeaid/v1/visibility' } ) : Promise.resolve( undefined ),
+				wantAudit ? apiFetch( { path: '/blazeaid/v1/audit' } ) : Promise.resolve( undefined ),
+			] ),
+			onData: ( [ v, a ] ) => {
+				if ( v ) {
 					setVisibility( v );
 				}
-				if ( a !== undefined && a ) {
+				if ( a && a.run_at ) {
 					setAudit( a );
 				}
-				const stillVisibility = v !== undefined ? ( v && v.state === 'pending' ) : false;
-				const row = a && Array.isArray( a.results ) ? a.results.find( ( c ) => c && c.crawlers ) : null;
-				const stillProbe = a !== undefined ? !! ( row && row.probe && row.probe.ran === false ) : false;
-				if ( stillVisibility || stillProbe ) {
-					setTimeout( tick, AUDIT_POLL_MS );
+			},
+			isDone: ( pair ) => ! stillPending( pair ),
+			intervalMs: AUDIT_POLL_MS,
+			slowAfterMs: AUDIT_POLL_LIMIT_MS,
+			slowIntervalMs: AUDIT_SLOW_POLL_MS,
+			maxMs: AUDIT_POLL_MAX_MS,
+			onStop: ( reason ) => {
+				const kind = stopReasonToErrorKind( reason );
+				if ( kind ) {
+					noteRestError( kind );
 				}
-			} );
-		};
-		setTimeout( tick, AUDIT_POLL_MS );
-	}, [ loading, visibility?.state, consent?.granted, audit ] ); // eslint-disable-line react-hooks/exhaustive-deps
+			},
+		} );
+	}, [ loading, visibilityPending, probePending, rowsPending ] ); // eslint-disable-line react-hooks/exhaustive-deps
 
 	// First run: no audit yet, so the activation audit is still queued. Poll
 	// until one lands; after 3 min say it is still queued and offer to run it
 	// on the request thread (polling continues, slower, up to 20 min).
 	useEffect( () => {
-		if ( loading || audit || firstRunStarted.current ) {
+		if ( loading || audit || restError || firstRunStarted.current ) {
 			return;
 		}
 		firstRunStarted.current = true;
@@ -505,17 +535,17 @@ export default function Dashboard() {
 			setFirstRunSlow( true );
 			refreshJobsHealth();
 		} );
-	}, [ loading, audit ] ); // eslint-disable-line react-hooks/exhaustive-deps
+	}, [ loading, audit, restError ] ); // eslint-disable-line react-hooks/exhaustive-deps
 
 	// While the first-run card is up, ask once (at 60 s) whether the queue is
 	// moving, so the background-jobs notice appears without a reload.
 	useEffect( () => {
-		if ( loading || audit ) {
+		if ( loading || audit || restError ) {
 			return undefined;
 		}
 		const timer = setTimeout( refreshJobsHealth, JOBS_HEALTH_CHECK_MS );
 		return () => clearTimeout( timer );
-	}, [ loading, audit ] ); // eslint-disable-line react-hooks/exhaustive-deps
+	}, [ loading, audit, restError ] ); // eslint-disable-line react-hooks/exhaustive-deps
 
 	// The cloud-checks offer: once per plugin version while consent is off.
 	useEffect( () => {
@@ -546,13 +576,18 @@ export default function Dashboard() {
 
 	// Run the audit on this request (force) and show the result at once.
 	// A run that fails (timeout, 5xx) restarts the first-run poll: the
-	// queued copy may still land, or the owner can click again.
+	// queued copy may still land, or the owner can click again. A 401/403
+	// or a non-JSON answer is reported as such instead.
 	const runAuditNow = () => {
 		setRunningNow( true );
 		setRunNowError( false );
-		pollToken.current += 1; // stop the first-run poll; the result arrives here.
-		const failed = () => {
+		stopAuditPoll(); // the result arrives here.
+		const failed = ( err ) => {
 			setRunNowError( true );
+			const kind = err ? noteRestError( err ) : null;
+			if ( kind === 'auth' || kind === 'html' ) {
+				return false;
+			}
 			setFirstRunSlow( true );
 			if ( ! audit ) {
 				pollAudit( ( d ) => !! d.run_at, () => setFirstRunSlow( true ) );
@@ -566,7 +601,7 @@ export default function Dashboard() {
 					refreshJobsHealth();
 					return true;
 				}
-				return failed();
+				return failed( null );
 			} )
 			.catch( failed )
 			.finally( () => setRunningNow( false ) );
@@ -720,9 +755,11 @@ export default function Dashboard() {
 				</div>
 			) }
 
+			{ restError && <RestErrorNotice kind={ restError } /> }
+
 			<JobsHealthNotice health={ jobsHealth } audit={ audit } onRunNow={ afterJobsRan } onRunAudit={ runAuditNow } />
 
-			{ ! audit && (
+			{ ! audit && ! restError && (
 				<FirstRunCard slow={ firstRunSlow } running={ runningNow } error={ runNowError } onRunNow={ runAuditNow } />
 			) }
 

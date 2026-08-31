@@ -55,15 +55,29 @@ class FeedFormatter {
 	 * @param array[] $feed Entries keyed by COLUMNS names.
 	 */
 	public static function to_csv( array $feed ): string {
-		$out = self::row( self::COLUMNS );
+		$out = self::csv_header();
 		foreach ( $feed as $entry ) {
-			$cells = [];
-			foreach ( self::COLUMNS as $column ) {
-				$cells[] = isset( $entry[ $column ] ) ? (string) $entry[ $column ] : '';
-			}
-			$out .= self::row( $cells );
+			$out .= self::csv_row( $entry );
 		}
 		return $out;
+	}
+
+	/**
+	 * The CSV header line.
+	 */
+	public static function csv_header(): string {
+		return self::row( self::COLUMNS );
+	}
+
+	/**
+	 * One CSV line for an entry keyed by COLUMNS names (missing keys become empty cells).
+	 */
+	public static function csv_row( array $entry ): string {
+		$cells = [];
+		foreach ( self::COLUMNS as $column ) {
+			$cells[] = isset( $entry[ $column ] ) ? (string) $entry[ $column ] : '';
+		}
+		return self::row( $cells );
 	}
 
 	/**

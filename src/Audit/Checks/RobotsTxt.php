@@ -46,13 +46,17 @@ class RobotsTxt implements CheckInterface {
 			];
 		}
 
-		$code = (int) wp_remote_retrieve_response_code( $response );
-		if ( $code >= 500 ) {
+		// 401/403/407/429/5xx or a bot challenge: the rules could not be read,
+		// which is not the same as "no rules".
+		$unverifiable = SelfFetch::unverifiable( $response );
+		if ( null !== $unverifiable ) {
 			return [
 				'status'  => 'warning',
-				'message' => __( 'Could not read robots.txt. Ensure it is accessible.', 'blaze-ai-discovery-for-woocommerce' ),
+				'message' => SelfFetch::unverifiable_message( $unverifiable ),
 			];
 		}
+
+		$code = (int) wp_remote_retrieve_response_code( $response );
 
 		// A missing robots.txt (404) disallows nobody.
 		$body  = ( $code >= 200 && $code < 300 ) ? (string) wp_remote_retrieve_body( $response ) : '';

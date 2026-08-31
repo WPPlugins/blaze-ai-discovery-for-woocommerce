@@ -9,7 +9,7 @@ use BlazeAiDiscovery\Audit\AuditRunner;
 
 class AuditController {
 
-	/** PHP time limit for a forced inline run: two self-fetches plus a 25 s cloud call. */
+	/** PHP time limit for a forced inline run: the loopback checks plus the 12 s cloud budget. */
 	public const INLINE_TIME_LIMIT = 90;
 
 	public function register(): void {
@@ -86,25 +86,48 @@ class AuditController {
 
 	/**
 	 * Run the audit on the request thread. A forced run raises the time
-	 * limit where the host allows it and drops the still-pending queued
-	 * copy of the action first, so the queue does not repeat this audit
-	 * later. A copy already being processed by a cron run is not affected
-	 * and may still finish; whichever run saves last is the latest audit.
+	 * limit where the host allows it and, when Action Scheduler can pick
+	 * the rest up, gives the cloud checks a shared budget
+	 * (AuditRunner::INLINE_CLOUD_BUDGET): local rows come back complete,
+	 * cloud rows that did not fit come back `pending`.
 	 *
-	 * @return array{results: array, overall_status: string}
+	 * The queued copy of the action is touched only after the inline result
+	 * is saved — a proxy or PHP-FPM kill mid-run leaves the queue as it was.
+	 * Then: rows pending → make sure a background audit is queued to
+	 * replace them; nothing pending → drop the queued copy so the queue
+	 * does not repeat this audit. A copy already being processed by a cron
+	 * run is not affected; whichever run saves last is the latest audit.
+	 *
+	 * @return array{results: array, overall_status: string, pending: bool}
 	 */
 	private function run_inline( bool $force ): array {
-		if ( $force ) {
-			if ( function_exists( 'set_time_limit' ) ) {
-				set_time_limit( self::INLINE_TIME_LIMIT );
-			}
-			if ( function_exists( 'as_unschedule_action' ) ) {
+		if ( $force && function_exists( 'set_time_limit' ) ) {
+			set_time_limit( self::INLINE_TIME_LIMIT );
+		}
+
+		$budgeted = $force && $this->scheduler_available();
+		$options  = $budgeted ? [ 'cloud_budget' => $this->inline_cloud_budget() ] : [];
+
+		$audit = ( new AuditRunner() )->run( $options );
+
+		if ( $force && $this->scheduler_available() ) {
+			if ( ! empty( $audit['pending'] ) ) {
+				if ( ! as_has_scheduled_action( AuditModule::AUDIT_HOOK, null, AuditModule::AUDIT_GROUP ) ) {
+					as_enqueue_async_action( AuditModule::AUDIT_HOOK, [], AuditModule::AUDIT_GROUP );
+				}
+			} elseif ( function_exists( 'as_unschedule_action' ) ) {
 				as_unschedule_action( AuditModule::AUDIT_HOOK, [], AuditModule::AUDIT_GROUP );
 			}
 		}
 
-		$runner = new AuditRunner();
-		return $runner->run();
+		return $audit;
+	}
+
+	/**
+	 * Seam for tests: seconds the cloud checks share on a forced inline run.
+	 */
+	protected function inline_cloud_budget(): float {
+		return (float) AuditRunner::INLINE_CLOUD_BUDGET;
 	}
 
 	/**

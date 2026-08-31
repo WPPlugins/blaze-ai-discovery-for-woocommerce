@@ -45,6 +45,9 @@ class CoreWebVitals implements CheckInterface {
 
 	private const RATINGS = [ 'good', 'needs_improvement', 'poor' ];
 
+	/** Top-level keys the /v1/cwv payload must carry (on top of `version`). */
+	private const REQUIRED_KEYS = [ 'has_data' ];
+
 	private const STATUS_BY_RATING = [
 		'good'              => 'pass',
 		'needs_improvement' => 'warning',
@@ -77,7 +80,7 @@ class CoreWebVitals implements CheckInterface {
 		$payload = PayloadCache::get( self::CACHE_KEY );
 
 		if ( null === $payload ) {
-			$response = CloudClient::post( self::ENDPOINT, [] );
+			$response = CloudClient::post( self::ENDPOINT, [], self::REQUIRED_KEYS );
 
 			if ( is_wp_error( $response ) ) {
 				$data    = $response->get_error_data();
@@ -319,6 +322,10 @@ class CoreWebVitals implements CheckInterface {
 			case 'rate_limited':
 			case 'disabled':
 				return $code;
+			case CloudClient::ERROR_BUDGET_EXHAUSTED:
+				return 'pending';
+			case CloudClient::ERROR_BAD_PAYLOAD:
+				return 'bad_payload';
 			default:
 				return 'http_error';
 		}
@@ -329,7 +336,10 @@ class CoreWebVitals implements CheckInterface {
 	 * any) are sanitised and surfaced: for `no_data` the service text is the
 	 * message; for errors it follows the local explanation.
 	 *
-	 * @param string $code    consent_off | no_data | site_verification_failed | rate_limited | disabled | http_error | internal_error.
+	 * A `pending` row (the inline audit's cloud budget ran out) carries
+	 * status `pending`: the queued background audit replaces it.
+	 *
+	 * @param string $code    consent_off | no_data | site_verification_failed | rate_limited | disabled | bad_payload | pending | http_error | internal_error.
 	 * @param array  $notices Raw server notices.
 	 */
 	private static function notice_result( string $code, array $notices = [] ): array {
@@ -342,7 +352,7 @@ class CoreWebVitals implements CheckInterface {
 		}
 
 		$result = [
-			'status'  => 'warning',
+			'status'  => 'pending' === $code ? 'pending' : 'warning',
 			'message' => $message,
 			'notice'  => $code,
 			'notices' => $notices,
@@ -370,6 +380,10 @@ class CoreWebVitals implements CheckInterface {
 				return __( 'Rate limit reached for Core Web Vitals lookups. Please try again tomorrow.', 'blaze-ai-discovery-for-woocommerce' );
 			case 'disabled':
 				return __( 'The Core Web Vitals service is temporarily unavailable. Re-run the audit later.', 'blaze-ai-discovery-for-woocommerce' );
+			case 'pending':
+				return __( 'Cloud check still running — Core Web Vitals will appear here when the background audit finishes.', 'blaze-ai-discovery-for-woocommerce' );
+			case 'bad_payload':
+				return __( 'The Core Web Vitals service answered with something other than a result (a network or firewall page, most likely). Re-run the audit later.', 'blaze-ai-discovery-for-woocommerce' );
 			case 'internal_error':
 				return __( 'The Core Web Vitals check hit an unexpected error. Re-run the audit; if it keeps happening, contact Blaze Commerce support.', 'blaze-ai-discovery-for-woocommerce' );
 			default:

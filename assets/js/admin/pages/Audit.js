@@ -1,17 +1,24 @@
-import { useState, useEffect } from '@wordpress/element';
+import { useState, useEffect, useRef } from '@wordpress/element';
 import { Card, CardHeader, CardBody, Button, Spinner } from '@wordpress/components';
 import { __, sprintf } from '@wordpress/i18n';
 import apiFetch from '@wordpress/api-fetch';
 import CloudConsentCard from '../components/CloudConsentCard';
+import RestErrorNotice, { classifyRestError, restErrorMessage } from '../components/restErrors';
+import { startPoll, stopReasonToErrorKind } from '../components/polling';
 
 const statusIcon = ( status ) => {
 	switch ( status ) {
 		case 'pass': return { icon: '\u2713', color: '#00a32a', bg: '#d4edda' };
 		case 'warning': return { icon: '\u26A0', color: '#856404', bg: '#fff3cd' };
 		case 'fail': return { icon: '\u2717', color: '#721c24', bg: '#f8d7da' };
+		case 'pending': return { icon: '\u2026', color: '#2271b1', bg: '#e7f0fa' };
 		default: return { icon: '\u2139', color: '#004085', bg: '#cce5ff' };
 	}
 };
+
+// Rows the forced inline run could not finish within its cloud budget; the
+// queued background audit replaces them.
+const hasPending = ( audit ) => ( audit?.results || [] ).some( ( r ) => r && r.status === 'pending' );
 
 const verdictColors = ( verdict ) => {
 	if ( verdict === 'allowed' ) {
@@ -224,6 +231,25 @@ export default function Audit() {
 	const [ running, setRunning ] = useState( false );
 	const [ runNotice, setRunNotice ] = useState( null );
 	const [ consent, setConsent ] = useState( null );
+	// 401/403, non-JSON or no response from the REST API: shown as such
+	// rather than as "no audit yet".
+	const [ restError, setRestError ] = useState( null );
+	const pollStop = useRef( null );
+
+	const noteRestError = ( errOrKind ) => {
+		const kind = typeof errOrKind === 'string' ? errOrKind : classifyRestError( errOrKind );
+		if ( restErrorMessage( kind ) ) {
+			setRestError( kind );
+		}
+		return kind;
+	};
+
+	const stopPolling = () => {
+		if ( pollStop.current ) {
+			pollStop.current();
+			pollStop.current = null;
+		}
+	};
 
 	const loadConsent = () => {
 		apiFetch( { path: '/blazeaid/v1/cloud/consent' } ).then( setConsent ).catch( () => setConsent( null ) );
@@ -236,37 +262,55 @@ export default function Audit() {
 				setAudit( data );
 				setLoading( false );
 			} )
-			.catch( () => setLoading( false ) );
+			.catch( ( err ) => {
+				// 404 = no audit has run yet; anything else is worth a notice.
+				noteRestError( err );
+				setLoading( false );
+			} );
 	};
 
-	useEffect( () => { loadAudit(); loadConsent(); }, [] );
+	useEffect( () => {
+		loadAudit();
+		loadConsent();
+		return stopPolling;
+	}, [] ); // eslint-disable-line react-hooks/exhaustive-deps
 
 	// POST /audit/run answers 202 { queued: true } when the run is handed to
-	// Action Scheduler; poll GET /audit every 3 s (up to 90 s) until run_at
-	// moves past the previous audit. A 200 (no scheduler) carries the results.
+	// Action Scheduler; poll GET /audit every 3 s for 90 s, then every 30 s
+	// (20 min cap) until run_at moves past the previous audit and no row is
+	// still pending. A 200 (no scheduler, or a forced run) carries the results.
 	const POLL_INTERVAL_MS = 3000;
-	const POLL_TIMEOUT_MS = 90000;
+	const POLL_SLOW_AFTER_MS = 90000;
+	const POLL_SLOW_INTERVAL_MS = 30000;
 
-	const pollForNewAudit = ( previousRunAt, startedAt ) => {
-		apiFetch( { path: '/blazeaid/v1/audit' } )
-			.then( ( data ) => {
+	const pollForNewAudit = ( previousRunAt ) => {
+		stopPolling();
+		pollStop.current = startPoll( {
+			request: () => apiFetch( { path: '/blazeaid/v1/audit' } ),
+			onData: ( data ) => {
 				if ( data && data.run_at && data.run_at !== previousRunAt ) {
 					setAudit( data );
-					setRunning( false );
-					return;
 				}
-				scheduleNextPoll( previousRunAt, startedAt );
-			} )
-			.catch( () => scheduleNextPoll( previousRunAt, startedAt ) );
-	};
-
-	const scheduleNextPoll = ( previousRunAt, startedAt ) => {
-		if ( Date.now() - startedAt >= POLL_TIMEOUT_MS ) {
-			setRunning( false );
-			setRunNotice( __( 'Still running — check back shortly.', 'blaze-ai-discovery-for-woocommerce' ) );
-			return;
-		}
-		setTimeout( () => pollForNewAudit( previousRunAt, startedAt ), POLL_INTERVAL_MS );
+			},
+			isDone: ( data ) => !! ( data && data.run_at && data.run_at !== previousRunAt && ! hasPending( data ) ),
+			intervalMs: POLL_INTERVAL_MS,
+			slowAfterMs: POLL_SLOW_AFTER_MS,
+			slowIntervalMs: POLL_SLOW_INTERVAL_MS,
+			onSlow: () => setRunNotice( __( 'Still running — this page keeps checking for up to 20 minutes.', 'blaze-ai-discovery-for-woocommerce' ) ),
+			onStop: ( reason ) => {
+				pollStop.current = null;
+				setRunning( false );
+				const kind = stopReasonToErrorKind( reason );
+				if ( kind ) {
+					noteRestError( kind );
+					setRunNotice( null );
+				} else if ( reason === 'timeout' ) {
+					setRunNotice( __( 'Still running — check back shortly.', 'blaze-ai-discovery-for-woocommerce' ) );
+				} else {
+					setRunNotice( null );
+				}
+			},
+		} );
 	};
 
 	const runAudit = () => {
@@ -276,13 +320,25 @@ export default function Audit() {
 		apiFetch( { path: '/blazeaid/v1/audit/run', method: 'POST' } )
 			.then( ( data ) => {
 				if ( data && data.queued ) {
-					scheduleNextPoll( previousRunAt, Date.now() );
+					pollForNewAudit( previousRunAt );
 					return;
 				}
 				setAudit( data );
 				setRunning( false );
+				if ( hasPending( data ) ) {
+					// Cloud rows did not fit the request budget; the queued
+					// background audit fills them in.
+					setRunNotice( __( 'Cloud checks are still running in the background — the rows marked pending will update.', 'blaze-ai-discovery-for-woocommerce' ) );
+					pollForNewAudit( data.run_at || previousRunAt );
+				}
 			} )
-			.catch( () => setRunning( false ) );
+			.catch( ( err ) => {
+				setRunning( false );
+				const kind = noteRestError( err );
+				if ( ! restErrorMessage( kind ) ) {
+					setRunNotice( __( 'Could not start the audit. Please try again.', 'blaze-ai-discovery-for-woocommerce' ) );
+				}
+			} );
 	};
 
 	const setCloud = ( granted ) => {
@@ -311,6 +367,8 @@ export default function Audit() {
 					{ running ? __( 'Running…', 'blaze-ai-discovery-for-woocommerce' ) : __( 'Re-run Audit', 'blaze-ai-discovery-for-woocommerce' ) }
 				</Button>
 			</div>
+
+			{ restError && <RestErrorNotice kind={ restError } /> }
 
 			{ audit?.run_at && (
 				<p style={ { color: '#757575', marginBottom: 16 } }>

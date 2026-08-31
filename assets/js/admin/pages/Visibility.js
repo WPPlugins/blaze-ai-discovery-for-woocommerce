@@ -4,6 +4,8 @@ import { __, sprintf } from '@wordpress/i18n';
 import apiFetch from '@wordpress/api-fetch';
 import CloudConsentCard from '../components/CloudConsentCard';
 import PayloadRenderer, { PayloadNotices } from '../components/PayloadRenderer';
+import { classifyRestError, restErrorMessage } from '../components/restErrors';
+import { startPoll, stopReasonToErrorKind } from '../components/polling';
 
 // GET /blazeaid/v1/visibility → { consent, payload, state }
 //   state: consent_off | ready | pending | empty
@@ -28,13 +30,13 @@ export default function Visibility() {
 	const [ notice, setNotice ] = useState( null );
 	const [ timedOut, setTimedOut ] = useState( false );
 	const [ loadFailed, setLoadFailed ] = useState( false );
-	const pollTimer = useRef( null );
+	const pollStop = useRef( null );
 	const unmounted = useRef( false );
 
 	const stopPolling = () => {
-		if ( pollTimer.current ) {
-			clearTimeout( pollTimer.current );
-			pollTimer.current = null;
+		if ( pollStop.current ) {
+			pollStop.current();
+			pollStop.current = null;
 		}
 	};
 
@@ -57,10 +59,10 @@ export default function Visibility() {
 				applyResponse( data );
 				setLoading( false );
 				if ( data?.state === 'pending' ) {
-					scheduleNextPoll( Date.now() );
+					startPolling();
 				}
 			} )
-			.catch( () => {
+			.catch( ( err ) => {
 				if ( unmounted.current ) {
 					return;
 				}
@@ -68,43 +70,47 @@ export default function Visibility() {
 				setState( null );
 				setLoadFailed( true );
 				setLoading( false );
-				setNotice( __( 'Could not load AI visibility data. Reload the page to try again.', 'blaze-ai-discovery-for-woocommerce' ) );
+				// 401/403 or a non-JSON answer is named as such; anything else gets the generic line.
+				setNotice( restErrorMessage( classifyRestError( err ) ) || __( 'Could not load AI visibility data. Reload the page to try again.', 'blaze-ai-discovery-for-woocommerce' ) );
 			} );
 	};
 
 	// Poll GET /visibility every 5 s (up to 2 min) until the background
-	// refresh has cached a payload and the state moves off `pending`.
-	const poll = ( startedAt ) => {
-		apiFetch( { path: '/blazeaid/v1/visibility' } )
-			.then( ( data ) => {
+	// refresh has cached a payload and the state moves off `pending`. Stops
+	// early on a 401/403 or three unexpected responses.
+	const startPolling = () => {
+		stopPolling();
+		pollStop.current = startPoll( {
+			request: () => apiFetch( { path: '/blazeaid/v1/visibility' } ),
+			onData: ( data ) => {
+				if ( data && data.state !== 'pending' ) {
+					applyResponse( data );
+				}
+			},
+			isDone: ( data ) => !! ( data && data.state !== 'pending' ),
+			intervalMs: POLL_INTERVAL_MS,
+			maxMs: POLL_TIMEOUT_MS,
+			onStop: ( reason ) => {
+				pollStop.current = null;
 				if ( unmounted.current ) {
 					return;
 				}
-				if ( data && data.state !== 'pending' ) {
-					applyResponse( data );
-					setRefreshing( false );
+				setRefreshing( false );
+				if ( reason === 'timeout' ) {
+					// The background job is still running; keep the state as
+					// pending (so nothing claims there is no data) and let the
+					// user try Refresh again.
+					setTimedOut( true );
+					setNotice( __( 'Still fetching — check back shortly.', 'blaze-ai-discovery-for-woocommerce' ) );
 					return;
 				}
-				scheduleNextPoll( startedAt );
-			} )
-			.catch( () => scheduleNextPoll( startedAt ) );
-	};
-
-	const scheduleNextPoll = ( startedAt ) => {
-		if ( unmounted.current ) {
-			return;
-		}
-		if ( Date.now() - startedAt >= POLL_TIMEOUT_MS ) {
-			// The background job is still running; stop polling, keep the
-			// state as pending (so nothing claims there is no data) and let
-			// the user try Refresh again.
-			setRefreshing( false );
-			setTimedOut( true );
-			setNotice( __( 'Still fetching — check back shortly.', 'blaze-ai-discovery-for-woocommerce' ) );
-			return;
-		}
-		stopPolling();
-		pollTimer.current = setTimeout( () => poll( startedAt ), POLL_INTERVAL_MS );
+				const kind = stopReasonToErrorKind( reason );
+				if ( kind ) {
+					setLoadFailed( true );
+					setNotice( restErrorMessage( kind ) );
+				}
+			},
+		} );
 	};
 
 	useEffect( () => {
@@ -129,7 +135,7 @@ export default function Visibility() {
 				if ( data && data.queued ) {
 					setPayload( null );
 					setState( 'pending' );
-					scheduleNextPoll( Date.now() );
+					startPolling();
 					return;
 				}
 				// No scheduler: the refresh ran inline and the payload came back.
@@ -148,13 +154,13 @@ export default function Visibility() {
 				setRefreshing( false );
 				// apiFetch rejects with the parsed JSON body of a non-2xx response, so the
 				// controller's 403 arrives as { queued: false, state: 'consent_off' }.
-				if ( err && ( err.state === 'consent_off' || ( err.data && err.data.status === 403 ) ) ) {
+				if ( err && err.state === 'consent_off' ) {
 					setConsent( false );
 					setPayload( null );
 					setState( 'consent_off' );
 					return;
 				}
-				setNotice( __( 'Could not start a refresh. Please try again.', 'blaze-ai-discovery-for-woocommerce' ) );
+				setNotice( restErrorMessage( classifyRestError( err ) ) || __( 'Could not start a refresh. Please try again.', 'blaze-ai-discovery-for-woocommerce' ) );
 			} );
 	};
 

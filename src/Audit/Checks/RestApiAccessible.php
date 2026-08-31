@@ -4,6 +4,8 @@ namespace BlazeAiDiscovery\Audit\Checks;
 
 defined( 'ABSPATH' ) || exit;
 
+use BlazeAiDiscovery\Audit\CrawlerAccess\SelfFetch;
+
 class RestApiAccessible implements CheckInterface {
 
 	public function name(): string {
@@ -24,6 +26,16 @@ class RestApiAccessible implements CheckInterface {
 					__( 'REST API may not be accessible: %s. Some features depend on the REST API.', 'blaze-ai-discovery-for-woocommerce' ),
 					$response->get_error_message()
 				),
+			];
+		}
+
+		// 401/403/407/429/5xx or a bot challenge: the edge answered, not
+		// WordPress, so nothing is known about the REST API itself.
+		$unverifiable = SelfFetch::unverifiable( $response );
+		if ( null !== $unverifiable ) {
+			return [
+				'status'  => 'warning',
+				'message' => SelfFetch::unverifiable_message( $unverifiable ),
 			];
 		}
 

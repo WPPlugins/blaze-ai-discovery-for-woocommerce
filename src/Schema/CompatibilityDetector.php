@@ -2,8 +2,8 @@
 /**
  * Detects which SEO/schema plugin owns Product schema output.
  *
- * Only ONE system owns Product schema at a time (Yoast and Rank Math both
- * disable WooCommerce's native WC_Structured_Data when active).
+ * Only the Yoast WooCommerce SEO add-on and Rank Math (with its WooCommerce
+ * module) replace WooCommerce's native WC_Structured_Data; Yoast free does not.
  *
  * @package BlazeAiDiscovery
  */
@@ -21,29 +21,68 @@ class CompatibilityDetector {
 	public const STANDALONE         = 'standalone';
 
 	/**
+	 * Test seam: when non-null, used instead of the live environment.
+	 *
+	 * @var array|null
+	 */
+	public static $environment_override = null;
+
+	/**
+	 * What is installed, as booleans. Product-schema OWNERSHIP is decided in detect().
+	 */
+	protected static function environment(): array {
+		if ( null !== self::$environment_override ) {
+			return self::$environment_override;
+		}
+		return [
+			'yoast'              => defined( 'WPSEO_VERSION' ),
+			'yoast_woo'          => defined( 'WPSEO_WOO_VERSION' ) || class_exists( 'WPSEO_WooCommerce_Schema' ),
+			'rank_math'          => defined( 'RANK_MATH_VERSION' ),
+			'schema_pro'         => class_exists( 'Schema_Pro_Core' ) || defined( 'BSF_SCHEMAS_VERSION' ),
+			'wc_structured_data' => class_exists( 'WC_Structured_Data' ),
+		];
+	}
+
+	/**
 	 * Detect which schema system is active.
 	 *
 	 * @return string One of the class constants.
 	 */
 	public static function detect(): string {
-		// Priority order: Yoast > Rank Math > Schema Pro > WooCommerce native > standalone.
-		if ( defined( 'WPSEO_VERSION' ) ) {
+		$env = self::environment();
+
+		// Yoast owns Product schema only with the WooCommerce SEO add-on.
+		// Yoast free leaves WooCommerce's own Product JSON-LD in place (adm-F6).
+		if ( $env['yoast'] && $env['yoast_woo'] ) {
 			return self::YOAST;
 		}
 
-		if ( defined( 'RANK_MATH_VERSION' ) ) {
+		if ( $env['rank_math'] ) {
 			return self::RANK_MATH;
 		}
 
-		if ( class_exists( 'Schema_Pro_Core' ) || defined( 'BSF_SCHEMAS_VERSION' ) ) {
+		if ( $env['schema_pro'] ) {
 			return self::SCHEMA_PRO;
 		}
 
-		if ( class_exists( 'WC_Structured_Data' ) ) {
+		if ( $env['wc_structured_data'] ) {
 			return self::WOOCOMMERCE_NATIVE;
 		}
 
 		return self::STANDALONE;
+	}
+
+	/**
+	 * Whether a given plugin/add-on is installed, independent of schema
+	 * ownership. Reads the same environment array as detect() (including
+	 * the test override), so callers never need defined() directly.
+	 *
+	 * @param string $flag One of the environment() array keys, e.g. 'yoast'.
+	 */
+	public static function installed( string $flag ): bool {
+		$env = self::environment();
+
+		return ! empty( $env[ $flag ] );
 	}
 
 	/**

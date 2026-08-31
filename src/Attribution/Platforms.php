@@ -12,8 +12,10 @@ defined( 'ABSPATH' ) || exit;
 class Platforms {
 
 	/**
-	 * Layer 1: Referrer domain patterns for JS document.referrer matching.
-	 * Key = platform slug, value = array of domain substrings.
+	 * Layer 1: Referrer host patterns, matched host-anchored (exact host or
+	 * subdomain) by the inline JS and again by the /track endpoint. An entry
+	 * may carry a path prefix (x.com/i/grok).
+	 * Key = platform slug, value = array of host[/path] patterns.
 	 *
 	 * @return array<string, string[]>
 	 */
@@ -123,6 +125,70 @@ class Platforms {
 			}
 		}
 		return null;
+	}
+
+	/**
+	 * Resolve the platform a referrer URL belongs to. The host must be the
+	 * pattern host or a subdomain of it (chat.openai.com matches
+	 * "openai.com"-style patterns, "evilchatgpt.com" does not); patterns that
+	 * carry a path (x.com/i/grok) also require that path prefix.
+	 *
+	 * @param string $referrer Full referrer URL.
+	 * @return string|null Platform slug, or null when the host is not an AI platform.
+	 */
+	public static function platform_from_referrer( string $referrer ): ?string {
+		$host = strtolower( (string) wp_parse_url( $referrer, PHP_URL_HOST ) );
+		if ( '' === $host ) {
+			return null;
+		}
+		$path = (string) wp_parse_url( $referrer, PHP_URL_PATH );
+
+		foreach ( self::referrer_patterns() as $platform => $patterns ) {
+			foreach ( $patterns as $pattern ) {
+				$slash        = strpos( $pattern, '/' );
+				$pattern_host = false === $slash ? $pattern : substr( $pattern, 0, $slash );
+				$pattern_path = false === $slash ? '' : substr( $pattern, $slash );
+
+				if ( ! self::host_matches( $host, $pattern_host ) ) {
+					continue;
+				}
+				if ( '' !== $pattern_path && 0 !== strpos( $path, $pattern_path ) ) {
+					continue;
+				}
+				return $platform;
+			}
+		}
+
+		return null;
+	}
+
+	/**
+	 * Whether $host is $domain or a subdomain of it.
+	 */
+	public static function host_matches( string $host, string $domain ): bool {
+		$host   = strtolower( $host );
+		$domain = strtolower( $domain );
+		if ( '' === $host || '' === $domain ) {
+			return false;
+		}
+		if ( $host === $domain ) {
+			return true;
+		}
+		$suffix = '.' . $domain;
+		return substr( $host, -strlen( $suffix ) ) === $suffix;
+	}
+
+	/**
+	 * Resolve the platform for a utm_source value (exact, case-insensitive).
+	 *
+	 * @return string|null Platform slug or null.
+	 */
+	public static function platform_from_utm_source( string $source ): ?string {
+		$source = strtolower( trim( $source ) );
+		if ( '' === $source ) {
+			return null;
+		}
+		return self::js_utm_map()[ $source ] ?? null;
 	}
 
 	/**
