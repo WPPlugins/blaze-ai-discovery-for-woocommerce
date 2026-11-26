@@ -1,14 +1,14 @@
 === Blaze AI Discovery for WooCommerce ===
 Contributors: blazecommerce
-Tags: ai seo, chatgpt, ai crawlers, ai visibility, woocommerce
+Tags: ai crawlers, ai visibility, agentic commerce, ai seo, llms-txt
 Requires at least: 6.4
-Tested up to: 7.1
+Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 1.1.3
+Stable tag: 1.1.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-AI visibility for WooCommerce: check AI crawler access, score products for ChatGPT, build a Shopping feed, see when ChatGPT and AI Overviews cite you.
+See whether ChatGPT, Claude and other AI crawlers can reach your WooCommerce store, fix what blocks them, and generate your ChatGPT Shopping feed.
 
 == Description ==
 
@@ -64,6 +64,10 @@ Twelve diagnostic checks covering what affects AI discoverability: WooCommerce v
 
 Unlike server-side-only tracking that fails on cached pages, our tracker uses the same proven architecture as Independent Analytics: a lightweight inline script (delay-loaded via requestIdleCallback for zero performance impact) that sends data to a local REST endpoint. Works perfectly with full-page caching, edge caching, and CDNs.
 
+= From the team behind the plugin =
+
+Blaze Commerce builds and maintains this plugin. [Storemation](https://blazecommerce.io/storemation/?utm_source=wordpress.org&utm_medium=plugin-listing&utm_campaign=ai-discovery) is our membership that teaches WooCommerce store owners to run their stores with AI.
+
 == Installation ==
 
 1. Upload the plugin files to `/wp-content/plugins/blaze-ai-discovery-for-woocommerce/` or install directly through the WordPress plugin screen.
@@ -78,9 +82,17 @@ No configuration required. AI traffic tracking begins on activation. Product sco
 
 Only if its crawlers can fetch your pages. ChatGPT uses OAI-SearchBot to index sites for its search answers, ChatGPT-User to fetch a page on demand when someone asks about it, and GPTBot for training — and any of them can be turned away by robots.txt, a firewall or a CDN without you noticing. The plugin's AI crawler access check (AI Discovery → Store Audit) tests each crawler from your server and, with cloud checks on, from outside your network, then shows a per-crawler verdict with a link to the fix.
 
+= How do I get my WooCommerce products to show up in ChatGPT? =
+
+ChatGPT finds products mainly by crawling your store with OAI-SearchBot and through product feeds from merchants accepted into OpenAI's merchant program at chatgpt.com/merchants, which currently has a waitlist. Shopping in ChatGPT is live for users in the U.S., and OpenAI says a feed is optional if ChatGPT already crawls your site. Either way, OAI-SearchBot has to reach your pages and your product pages need complete facts. The plugin checks crawler access from your server and, with cloud checks on, from outside your network, scores each product's data and generates a validated product feed for when you are accepted. It does not apply for you, upload the feed or guarantee that ChatGPT shows your products.
+
 = Why isn't my store showing up in ChatGPT or Google AI Overviews? =
 
 Usually one of three things: the AI crawlers cannot reach the store, the product pages do not give the assistant enough facts (brand, identifiers, price, availability, shipping and returns) to recommend a product with confidence, or the store is simply not mentioned anywhere the assistant reads. The plugin addresses the first two directly, with the crawler access check and the per-product AI readiness score, and the AI Visibility page shows how often ChatGPT and Google AI mention you over the trailing 30 days, which pages they cite and which competitors get named instead. No plugin can make an assistant recommend you; it can make sure the reason is not something on your side.
+
+= How do I make sure ChatGPT and Claude give accurate information about my products? =
+
+Give them complete, consistent facts to read: assistants describe products from your pages, structured data and feeds, so missing or conflicting details lead to vague or wrong answers. The plugin scores every product 0-100 on 10 criteria, including identifiers (SKU/GTIN), brand, attributes, price and whether your shipping and returns policies are published, and lists what to fix on each product. It adds missing Product schema properties such as brand, GTIN and itemCondition to your existing markup, and the AI Visibility report shows which of your pages ChatGPT and Google AI cite. It cannot correct an answer an assistant has already given or control what it says.
 
 = What are GPTBot, OAI-SearchBot, ChatGPT-User, ClaudeBot, PerplexityBot and Google-Extended — should I allow them? =
 
@@ -100,7 +112,19 @@ Yes, in the sense that it does the practical, measurable parts of answer engine 
 
 = How does this relate to ChatGPT Shopping and agentic commerce? =
 
-ChatGPT Shopping shows products inside ChatGPT answers and, for approved merchants, lets shoppers buy without leaving the chat. The plugin generates a product feed in OpenAI's current CSV spec, validates every product against it and scores each product's readiness so you know what to fix first. Joining the merchant programme, uploading the feed and enabling instant checkout happen with OpenAI (chatgpt.com/merchants), not inside the plugin, and agent-driven purchasing is still early — the plugin prepares the data, it does not enrol you.
+ChatGPT Shopping shows products inside ChatGPT answers, and shoppers usually complete the purchase on the merchant's own site. The plugin generates a product feed in OpenAI's current CSV spec, validates every product against it and scores each product's readiness so you know what to fix first. Applying to the merchant program and submitting the feed happen with OpenAI (chatgpt.com/merchants), not inside the plugin, and agent-driven purchasing is still early: the plugin prepares the data, it does not enroll you.
+
+= Does WooCommerce work with ChatGPT Instant Checkout? =
+
+Not as a standard WooCommerce feature, and OpenAI says it is moving away from a standalone Instant Checkout in ChatGPT: shoppers discover products in ChatGPT and complete the purchase on the merchant's own website. WooCommerce describes agentic checkout through Stripe's Agentic Commerce Suite as rolling out to U.S. businesses from a waitlist, and not yet available to stores on WooPayments. This plugin has no checkout integration, and its feed marks every product as not checkout-eligible. What it does is make sure ChatGPT can reach your pages and that your product data is complete, which matters however the purchase happens.
+
+= What is the Universal Commerce Protocol (UCP) and does WooCommerce support it? =
+
+Not yet in WooCommerce core: the Universal Commerce Protocol (UCP) is an open standard for AI agents to buy from merchants, announced by Google in January 2026 with Shopify, Etsy, Wayfair, Target and Walmart, and used for checkout in Google's AI Mode and the Gemini app. WooCommerce says native checkout on Google's AI surfaces is in development and will reach beta users first, and Google currently limits UCP checkout to select merchants. This plugin does nothing UCP-specific. What still helps is the groundwork any agent relies on: crawlable pages, complete product data with identifiers, and accurate Product schema.
+
+= Can Google Gemini and AI Mode see my WooCommerce store? =
+
+Yes, if Google Search can index it: AI Overviews and AI Mode use pages that are indexed and eligible to show in Google Search, so Googlebot needs access. Google-Extended is a separate robots.txt token that controls whether your content is used to train and ground Gemini models, and Google says it does not affect inclusion in Search. Products can also appear in Gemini through Merchant Center free listings. The plugin reports your Google-Extended rule from robots.txt and checks whether Google for WooCommerce, which connects your store to Merchant Center, is installed. It does not test Googlebot access; Google Search Console does that.
 
 = What are good Core Web Vitals? =
 
@@ -134,6 +158,10 @@ Not yet. The plugin generates the CSV; you upload it to the SFTP endpoint OpenAI
 
 Yes. The tracking uses client-side JavaScript (like Google Analytics) that works regardless of server-side page caching. Tested on Kinsta, WP Engine, SiteGround, Cloudways, and shared hosting. Tracking signatures embedded in cached pages expire after two full days; if your page cache keeps HTML longer than that, visits from those stale pages are silently skipped. Adjust with the blazeaid_signature_window_days filter.
 
+= Is it safe? What does the plugin access, and does it give AI tools access to my store? =
+
+Yes: the plugin gives no AI tool access to your store and never edits your products. It adds no MCP server, API keys or user accounts. Its admin screens and REST endpoints require the Manage WooCommerce capability; the only public REST endpoints are the tracking beacon that records AI-referred visits and a verification ping that returns the plugin id, version and a random site token. On orders it only records the AI referral: platform, time and landing page. Everything stays on your site unless you turn on cloud checks, which send only public details such as your store URL and up to five category names. No customer or order data leaves the site.
+
 = Where is the data stored? =
 
 All data is stored locally in your WordPress database. Optional cloud checks send only your store's public URL, one public product URL, your store's domain, country, locale, up to five product category names and version numbers — and only after you enable them. See External Services below for the full list.
@@ -147,6 +175,9 @@ All data is stored locally in your WordPress database. Optional cloud checks sen
 5. AI Visibility — monthly ChatGPT and Google AI mentions, cited pages and who gets named instead
 
 == Changelog ==
+
+= 1.1.4 =
+* Tested with WooCommerce 11.2 (WC tested up to: 11.2). No code changes.
 
 = 1.1.3 =
 * Fixed: product pages returned HTTP 500 and product saves failed on WooCommerce 8.0–9.1 (a WooCommerce 9.2+ method is now guarded)
@@ -236,6 +267,9 @@ This plugin can connect to Blaze Commerce cloud services. These connections are 
 All other features — attribution, scoring, schema, feed generation, llms.txt, the remaining audit checks — run entirely on your server. If cloud checks are off, no request leaves your site.
 
 == Upgrade Notice ==
+
+= 1.1.4 =
+Compatibility release: tested with WooCommerce 11.2. No code changes.
 
 = 1.1.3 =
 Compatibility release: fixes product-page errors on WooCommerce 8.0–9.1, attribution for the Checkout block, feed generation on large catalogues, and installs where the plugin was activated before WooCommerce. Update recommended for every store.
